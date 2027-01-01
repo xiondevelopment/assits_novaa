@@ -1,0 +1,7 @@
+Nova-backup-*.json
+.env
+.env.*
+.openai/
+node_modules/
+.DS_Store
+Thumbs.db
