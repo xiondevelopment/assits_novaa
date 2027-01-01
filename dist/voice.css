@@ -1,0 +1,16 @@
+.nova-mic{border:1px solid #bee4da;background:#effaf7;color:#03695b;border-radius:10px;font-size:.86rem;min-height:38px;padding:0 12px;white-space:nowrap}
+.nova-mic.compact{padding:0;width:36px;min-height:36px;flex-shrink:0}
+.nova-mic.listening{background:#086e63;color:white}
+.nova-mic:hover{box-shadow:0 0 0 3px #07857522}
+#voice-chip:not([hidden]){position:fixed;bottom:22px;right:25px;display:flex;align-items:center;gap:10px;z-index:16;padding:9px 12px 9px 17px;border-radius:28px;color:white;background:#12453f;box-shadow:0 4px 18px #10292733;font-size:.87rem}
+#voice-chip button{border-radius:18px;color:#fff;padding:6px 12px;background:#fff2}
+#voice-settings .nova-voice-title{display:flex;align-items:center;gap:15px}
+.nova-voice-title div{flex:1}
+.nova-voice-title .orb{height:44px;width:44px}
+#voice-settings h2{margin:0}
+#voice-settings select{padding:10px;border-radius:10px;border:1px solid var(--border);width:auto;min-width:145px}
+.voice-examples{background:#eef8f6;color:#215851;border-radius:12px;padding:15px 18px;line-height:1.7;font-size:.87rem;margin-top:18px}
+#nova-key{margin-top:15px;display:flex;align-items:center;gap:10px}
+#nova-key input{flex:1;min-width:0;padding:12px;border-radius:10px;border:1px solid var(--border)}
+.voice-source{color:var(--muted);font-size:.76rem}
+@media(max-width:1150px){.bar .nova-mic span{display:none}.bar .nova-mic{padding:0 8px}}

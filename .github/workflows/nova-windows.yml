@@ -1,0 +1,39 @@
+name: Nova Windows desktop check
+on:
+  push:
+    branches: [nova-desktop, main]
+    paths: ['desktop/**', 'dist/**', 'tests/**', '.github/workflows/nova-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Prepare verified voice assets
+        run: node desktop/prepare.mjs
+      - name: Start Electron, save a task and reopen the database
+        shell: pwsh
+        run: |
+          curl.exe -fL --retry 3 -o runtime.zip https://github.com/electron/electron/releases/download/v45.8.3/electron-v45.8.3-win32-x64.zip
+          if ((Get-FileHash runtime.zip).Hash -ne 'ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600') { throw 'Unexpected Electron binary' }
+          Expand-Archive runtime.zip runtime
+          $env:NOVA_TEST_DIR = Join-Path $env:RUNNER_TEMP ("nova-smoke-" + [guid]::NewGuid())
+          $env:NOVA_CHECK_SPEECH = '1'
+          foreach ($stage in @('created','reopened')) {
+            $env:NOVA_REOPEN = if ($stage -eq 'reopened') {'1'} else {'0'}
+            $proc = Start-Process runtime/electron.exe -ArgumentList "desktop/smoke.mjs" -PassThru -Wait -RedirectStandardError stderr.txt -RedirectStandardOutput stdout.txt
+            Get-Content stderr.txt,stdout.txt
+            Write-Host "Exit code $($proc.ExitCode)"
+            if (Test-Path "$env:NOVA_TEST_DIR/test.log") { Get-Content "$env:NOVA_TEST_DIR/test.log" }
+            if ($proc.ExitCode -ne 0 -or !(Test-Path "$env:NOVA_TEST_DIR/$stage.ok")) { throw "Smoke test failed at $stage" }
+          }

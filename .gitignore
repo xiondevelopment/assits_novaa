@@ -9,3 +9,5 @@ Thumbs.db
 Novadabase.db
 *.db
 *.db-*
+/build/
+/desktop/runtime/

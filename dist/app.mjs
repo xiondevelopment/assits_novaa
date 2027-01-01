@@ -10,6 +10,8 @@ const go=(page,text,cl='')=>btn('nav',text,text,cl,page)
 const orb='<span class="orb" aria-hidden="true"></span>'
 const choices=(rows,sel)=>rows.map(([id,n])=>`<option value="${esc(id)}" ${String(id)===String(sel)?'selected':''}>${esc(n)}</option>`).join('')
 const D=$('#dialog'),STORE='nova.daily.v1'
+let voice=null
+const desktop=window.novaDesktop
 let s,storageOK=true
 let view='home',selected=today(),projectID='',filter='all',order='due',query='',day=today(),showDone=true,modal='',draft=null,steps=[],backup=null,toastTimer,pending=null,loading=false,modelStatus='',installEvent=null,baseChat='',menuOpen=false
 const project=id=>s.projects.find(p=>p.id===id)
@@ -36,6 +38,20 @@ function dbSettings(){
  const linked=!!dbInfo.folder, warning=dbFlagged(), busy=dbBusy||dbInfo.mode==='saving'||dbInfo.mode==='opening'
  const control=(action,title,glyph,cl='secondary')=>btn(action,title,icon(glyph,16)+title,cl,'',busy?'disabled':'')
  const whenSaved=dbInfo.saved?new Date(dbInfo.saved).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'}):''
+ if(desktop) return `<div class="db-head">
+ <div class="db-emblem">${icon('Database',23)}</div>
+ <div class="fill"><h2>Local database</h2><span class="dbname">SQLite · ${DB_NAME}</span></div>
+ <span class="db-badge ${warning?'attention':''}" role="status">${dbInfo.mode==='paused'?'Check backups':dbLabel()}</span></div>
+ <p>Edits save directly to this file. Nova keeps 14 daily backups in the backups subfolder and makes a separate copy before each restore.</p>
+ <div class="db-info"><div>${icon('HardDrive',17)}<span style="overflow-wrap:anywhere">${esc(dbInfo.file)}</span></div><small>Last save · ${esc(whenSaved)}</small></div>
+ ${dbInfo.detail?'<p class="db-warning">'+esc(dbInfo.detail)+'</p>':''}
+ <div class="buttonrow">
+ ${control('native-import','Import .db','Upload','primary')}
+ ${control('native-backup','Save a copy','Download')}
+ ${control('native-open','Show folder','FolderOpen')}
+ ${control('native-change','Change folder','FolderPlus')}
+ ${dbInfo.mode==='error'?control('native-retry','Retry save','RefreshCw','primary'):''}
+ </div><small>Changing folders copies your workspace and keeps the original. Keep all copies private. Chats and memories are stored in plain text.</small>`
  return `<div class="db-head"><div class="db-emblem">${icon('Database',23)}</div><div class="fill"><h2>Local database</h2><span class="dbname">${DB_NAME}</span></div><span class="db-badge ${warning?'attention':''}" role="status">${dbLabel()}</span></div>
  <p>${!database?'SQLite storage is unavailable here. Your browser workspace and JSON backups still work.':linked?'Nova saves your workspace on this device. '+(dbInfo.mode==='linked'?'Changes also save to the connected file.':'The browser copy remains available.'):'Nova saves your workspace in a local SQLite database in this browser. '+(mayLinkFolder()?'Choose a folder to keep an automatically updated file on your computer.':'Open Nova directly in desktop Chrome or Edge to connect a folder. You can also download a copy here.')}</p>
  ${database?`<div class="db-info"><div>${icon('HardDrive',17)}<span>${linked?esc(dbInfo.folder)+' / '+DB_NAME:'Browser storage'}</span></div><small>${whenSaved?'Last local save · '+esc(whenSaved):'Waiting to save'}</small></div>`:''}
@@ -63,7 +79,21 @@ function writeCache(){
  try{localStorage.setItem(STORE,JSON.stringify(s));storageOK=true;$('#warning')?.remove()}
  catch{storageOK=false;warnStorage()}
 }
+function saveDesktop(state,restore=false){
+ try{
+  const info=desktop.save(state,restore)
+  if(!info||info.mode==='error')throw Error(info?.detail||'Database unavailable.')
+  state._savedAt=info.saved
+  dbPaint(info)
+  return true
+ }catch(e){
+  if(restore)toast('Restore failed. Current workspace kept.')
+  else dbPaint({...dbInfo,mode:'error',detail:e.message+' Export a JSON backup before quitting.'})
+  return false
+ }
+}
 function save(){
+ if(desktop)return saveDesktop(s)
  s._savedAt=Math.max(Date.now(),(Number(s._savedAt)||0)+1)
  writeCache()
  if(database)database.save(structuredClone(s)).catch(()=>toast('Database save failed. Export a backup.','db-settings','Settings'))
@@ -72,6 +102,16 @@ function warnStorage(){
  if(!$('#warning'))$('#layout').insertAdjacentHTML('beforebegin','<div id="warning">'+(database?'Browser cache unavailable. Wait for SQLite to finish saving before leaving.':'Storage unavailable. Export a backup before leaving this page.')+'</div>')
 }
 async function setupDatabase(){
+ if(desktop){
+  try{
+   const {state,info}=await desktop.load()
+   s=state;dbInfo=info
+   try{voice=await (await import('./voice.mjs')).initVoice({ask,toast,getState:()=>s})}
+   catch(e){console.error('Voice setup failed',e)}
+   render();dbPaint();tick();setInterval(tick,1000)
+  }catch{$('#main').textContent='Could not load the desktop workspace. Quit Nova from the tray and restart.'}
+  return
+ }
  let cached=null
  try{
   const raw=localStorage.getItem(STORE);if(raw){cached=JSON.parse(raw);if(!validBackup(cached))throw Error('Unreadable browser cache')}
@@ -90,6 +130,23 @@ async function setupDatabase(){
   if(!cached&&storageOK)writeCache()
  }
  render();tick();setInterval(tick,1000)
+}
+async function desktopFiles(action){
+ if(dbBusy)return
+ if(action==='native-retry'){saveDesktop(s);return}
+ dbBusy=true;dbPaint()
+ try{
+  const result=await desktop.files(action.slice(7))
+  if(result.error)throw Error(result.error)
+  if(result.info)dbInfo=result.info
+  if(result.message)toast(result.message)
+  if(result.state){
+   backup=result.state
+   confirmBox('Import this database?',plural(backup.tasks.length,'task')+' and '+plural(backup.notes.length,'note')+' will replace your workspace. Nova will back up the current database first. The source file stays unchanged.','restore','','Import database')
+  }
+ }catch(e){
+  dialog('db-error','Database connection',`<p class="description">${esc(e.message)}</p><div class="footer">${btn('close','Close dialog','Close','primary')}</div>`,'','compact')
+ }finally{dbBusy=false;dbPaint()}
 }
 async function handleDB(action){
  if(dbBusy)return
@@ -173,13 +230,14 @@ function shell(){
  <div class="bottomnav">
  ${dbSidebar()}
  ${btn('nav','Settings',icon('Settings',19)+'Settings','navitem '+(view==='settings'?'active':''),'settings')}
- ${btn('nav','Local AI settings',`<span class="led"></span>Local AI active`,'local','settings')}
+ ${btn('nav','Local AI settings',`<span class="led"></span>${desktop?'Voice &amp; AI settings':'Local AI active'}`,'local','settings')}
  </div>
  ${btn('nav','Profile and settings',`<span class="avatar">${initial()}</span><span class="who"><b class="truncate">${esc(s.name)}</b><small>Personal workspace</small></span>${icon('ChevronsUpDown',15)}`,'profile','settings')}`
  $('#top').innerHTML=`<div class="bar">${ib('menu','Toggle sidebar','PanelLeft','',19,'desktop')}${ib('menu','Navigation','Menu','',22,'mobile')}<span class="bar-divider"></span>
  <span class="today-date">${icon('CalendarDays',17)}<span class="desktop">${dateName(today())}</span><span class="mobile">${format(today(),{weekday:'short',month:'short',day:'numeric'})}</span></span>
  <span class="fill"></span>
  ${btn('search','Search workspace',icon('Search',17)+'<span>Search...</span><kbd>Ctrl K</kbd>','searchbox')}
+ ${voice?.button(false)||''}
  ${btn('alerts','Notifications',icon('Bell',20)+(s.updates.some(u=>u.at>s.read)?'<i></i>':''),'ib bell')}
  ${btn('add','New task',icon('Plus',18)+'<span>New task</span>','primary newtask')}</div>`
 }
@@ -191,12 +249,13 @@ function render(){
  if(previous&&$('#heroinput'))$('#heroinput').value=previous
  if(!storageOK)warnStorage()
  if(view==='chat')scrollMessages()
- if(view==='settings')checkModel()
+ if(view==='settings'&&!desktop)checkModel()
+ voice?.paint()
  dbPaint()
 }
 const prompts=[['CalendarRange','Plan my day'],['Target','What’s next?'],['AlignLeft','Daily summary']]
 const quick=()=>`<div class="quick">${prompts.map(([i,t])=>btn('ask',t,icon(i,16)+t,'',t)).join('')}</div>`
-const askform=(id,placeholder)=>`<form class="askbar" id="${id}">${orb}<input id="${id}input" aria-label="Ask Nova" autocomplete="off" maxlength="2000" name="ask" placeholder="${placeholder}" ${id==='chat'?'value="'+esc(baseChat)+'"':''}>${pending?ib('stop-model','Stop generating','Square','',15,'send'):`<button class="send" aria-label="Send to Nova">${icon('Send',18)}</button>`}</form>`
+const askform=(id,placeholder)=>`<form class="askbar" id="${id}">${orb}<input id="${id}input" aria-label="Ask Nova" autocomplete="off" maxlength="2000" name="ask" placeholder="${placeholder}" ${id==='chat'?'value="'+esc(baseChat)+'"':''}>${voice?.button(true)||''}${pending?ib('stop-model','Stop generating','Square','',15,'send'):`<button class="send" aria-label="Send to Nova">${icon('Send',18)}</button>`}</form>`
 function home(){
  const list=s.tasks.filter(t=>t.date===today()).sort(rank)
  const done=list.filter(t=>t.done).length,left=list.length-done,high=list.filter(t=>!t.done&&t.priority===1).length
@@ -277,30 +336,30 @@ function updatePage(){
  <section class="panel"><div class="panel-heading"><h2>Activity</h2><span class="fill"></span>${btn('ask','Daily summary',icon('AlignLeft',16)+'Daily summary','link','Daily summary')}</div>${updatesList(s.updates)}</section>`
 }
 function chat(){
- return heading('Ask Nova','Your personal assistant · '+(s.model?'Local language model enabled':'On-device planner'),s.chat.length?btn('clear-chat','Clear chat',icon('Trash2',16)+'Clear chat','secondary'):'')+`
+ return heading('Ask Nova','Your personal assistant · '+(voice?voice.mode():s.model?'Local language model enabled':'On-device planner'),s.chat.length?btn('clear-chat','Clear chat',icon('Trash2',16)+'Clear chat','secondary'):'')+`
  <section class="panel conversation"><div class="messages" role="log" aria-live="polite">
- ${s.chat.length?s.chat.map((m,i)=>`<div class="message ${m.role}">${m.role==='nova'?orb:''}<div><div class="bubble">${esc(m.text)}</div>${m.role==='nova'?'<div class="message-tools">'+ib('copy','Copy message','Copy',i,15)+(m.report?btn('save-summary','Save to Notes','Save to notes','link',i):'')+(m.taskId&&task(m.taskId)?btn('task','Open task','Open task','link',m.taskId):'')+(m.next&&task(m.next)&&!task(m.next).done?btn('start-next','Focus on task','Focus on task','link',m.next):'')+(m.slots?.length&&!m.applied?btn('apply-plan','Schedule suggested times','Schedule suggested times','link',i):'')+(m.setup?go('settings','AI settings','link'):'')+'</div>':''}</div></div>`).join(''):
+ ${s.chat.length?s.chat.map((m,i)=>`<div class="message ${m.role}">${m.role==='nova'?orb:''}<div><div class="bubble">${esc(m.text)}</div>${m.role==='nova'?'<div class="message-tools">'+ib('copy','Copy message','Copy',i,15)+(voice?'<button type="button" class="link" data-voice="replay" data-index="'+i+'">Listen</button>':'')+(m.source?'<span class="voice-source">'+esc(m.source)+'</span>':'')+(m.report?btn('save-summary','Save to Notes','Save to notes','link',i):'')+(m.taskId&&task(m.taskId)?btn('task','Open task','Open task','link',m.taskId):'')+(m.next&&task(m.next)&&!task(m.next).done?btn('start-next','Focus on task','Focus on task','link',m.next):'')+(m.slots?.length&&!m.applied?btn('apply-plan','Schedule suggested times','Schedule suggested times','link',i):'')+(m.setup?go('settings','AI settings','link'):'')+'</div>':''}</div></div>`).join(''):
  `<div class="welcome">${orb}<h2>What can I help with?</h2><p>Ask me to plan your day, remember a preference or log a work update.</p>
  <div class="ideas">${['Remind me to call a client tomorrow at 3 PM','Remember that I prefer quiet mornings','What can you do?'].map(x=>btn('prefill',x,x,'secondary',x)).join('')}</div></div>`}
- ${pending?'<div class="message">'+orb+'<div class="bubble">Thinking on this device…</div></div>':''}</div>
- <div class="compose">${quick()}${askform('chat','Message Nova...')}<small>${icon('LockKeyhole',13)} Saved in this browser. ${go('settings','Manage local AI','link')}</small></div></section>`
+ ${pending?'<div class="message">'+orb+'<div class="bubble">Thinking…</div></div>':''}</div>
+ <div class="compose">${quick()}${askform('chat','Message Nova...')}<small>${icon('LockKeyhole',13)} Saved ${desktop?'on this device':'in this browser'}. ${go('settings','Manage local AI','link')}</small></div></section>`
 }
 function scrollMessages(){requestAnimationFrame(()=>{const e=$('.messages');if(e)e.scrollTop=e.scrollHeight})}
 function settings(){
  return heading('Settings','Manage your workspace and on-device assistant.')+`
- <div class="stack"><section class="panel settings" id="db-panel">${dbSettings()}</section>
+ <div class="stack">${voice?.settings()||''}<section class="panel settings" id="db-panel">${dbSettings()}</section>
  <section class="panel settings">
  <h2>${icon('UserRound',19)}Profile</h2>
  <form id="profile"><label>Display name<input name="name" maxlength="60" value="${esc(s.name)}" required></label><button class="primary">Save name</button></form>
- <div class="setting"><div><b>Desktop reminders</b><p>Show a notification when a timed task is due or a focus session ends. Keep Nova open for reminders.</p></div>${btn('reminders','Toggle reminders',s.reminders?'On':'Off',s.reminders?'primary':'secondary')}</div>
+ <div class="setting"><div><b>Desktop reminders</b><p>Show a notification when a timed task is due or a focus session ends. ${desktop?'Closing the window keeps Nova in the system tray. Choose Quit Nova there to stop reminders.':'Keep Nova open for reminders.'}</p></div>${btn('reminders','Toggle reminders',s.reminders?'On':'Off',s.reminders?'primary':'secondary')}</div>
  ${installEvent?'<div class="setting"><div><b>Install on this device</b></div>'+btn('install','Install Nova','Install','secondary')+'</div>':''}</section>
  <section class="panel settings"><h2>${icon('Cpu',19)}Local AI</h2>
- <div class="setting"><div><b>Nova planner</b><p>Runs in your browser without an API key. A small, built-in text classifier recognizes planning requests. Explicit commands can add tasks, take notes and log work.</p></div><span class="good">Active</span></div>
- <div class="setting"><div><b>On-device language model</b><p>For open-ended questions and writing, Nova can use a compatible browser’s built-in English language model. The first download may be several GB. Your messages and workspace context stay on this device.</p>
- <small id="model-status">${esc(modelStatus||'Checking availability…')}</small></div>${btn('model','Manage local language model',s.model?'Disable':'Enable','secondary','',(!s.model||loading)?'disabled id="modelbtn"':'id="modelbtn"')}</div>
+ <div class="setting"><div><b>Nova planner</b><p>Runs locally without an API key. A small, built-in text classifier recognizes planning requests. Explicit commands can add tasks, take notes and log work.</p></div><span class="good">Active</span></div>
+ ${desktop?'':`<div class="setting"><div><b>On-device language model</b><p>For open-ended questions and writing, Nova can use a compatible browser’s built-in English language model. The first download may be several GB. Your messages and workspace context stay on this device.</p>
+ <small id="model-status">${esc(modelStatus||'Checking availability…')}</small></div>${btn('model','Manage local language model',s.model?'Disable':'Enable','secondary','',(!s.model||loading)?'disabled id="modelbtn"':'id="modelbtn"')}</div>`}
  <div class="setting"><div><b>Memory</b><p>Tell Nova “Remember that…” to save preferences. Tell Nova when you start work or which project you prefer. Nova uses this to suggest times and break priority ties.</p></div>${btn('memory','Add memory',icon('Plus',16)+'Memory','secondary')}</div>
  ${s.memory.map(m=>'<div class="memoryrow"><span>'+esc(m.text)+'</span>'+ib('forget','Forget memory','Trash2',m.id,16)+'</div>').join('')}</section>
- <section class="panel settings"><h2>${icon('Database',19)}Workspace data</h2><p>Clearing site data removes the browser copy. A connected file on your computer stays in its folder. Export a JSON backup to move your workspace, including chats and memories.</p>
+ <section class="panel settings"><h2>${icon('Database',19)}Workspace data</h2><p>${desktop?'Restoring a backup replaces your current workspace.':'Clearing site data removes the browser copy. A connected file on your computer stays in its folder.'} Export a JSON backup to move your workspace, including chats and memories.</p>
  <div class="buttonrow">${btn('export','Export backup',icon('Download',16)+'Export backup','primary')}${btn('import','Restore backup',icon('Upload',16)+'Restore backup','secondary')}<input hidden id="backup" type="file" accept=".json,application/json"></div>
  ${s.samples?'<div class="setting"><div><b>Example workspace</b><p>Keep your own changes and remove the remaining sample items.</p></div>'+btn('clear-samples','Remove samples','Remove samples','secondary danger')+'</div>':''}</section></div>`
 }
@@ -384,33 +443,37 @@ function addNote(title,body,project=''){
  const n={id:uid(),title,body,project,pinned:false,at:Date.now()};s.notes.unshift(n);log('Saved “'+title+'”','note',project);return n
 }
 function addTask(t){s.tasks.unshift(t);log('Added “'+t.title+'”','task',t.project)}
-async function ask(q){
+async function ask(q,spoken=false){
  q=q.trim()
  if(pending){toast('Wait for Nova or stop the current reply');return}
  if(!q){navigate('chat');return}
  baseChat=''
- const a=answer(q,s)
+ const a=voice?await voice.prepare(q,s,spoken):answer(q,s)
  s.chat.push({role:'user',text:q})
  if(a.task)addTask(a.task)
  if(a.memory)s.memory.unshift({id:uid(),text:a.memory})
  if(a.note)addNote(a.note.split('\n')[0].slice(0,70),a.note)
  if(a.update)log(a.update)
- if(a.generative&&s.model){
+ if(a.generative&&(voice||s.model)){
   const controller=new AbortController();pending=controller;save();navigate('chat')
-  const timeout=setTimeout(()=>controller.abort(),90000)
-  try{a.text=await generate(q,s,controller.signal);a.generative=false}
+  const timeout=setTimeout(()=>controller.abort(),135000)
+  try{
+   if(voice)Object.assign(a,await voice.generate(q,s.chat.slice(-5,-1),controller.signal))
+   else{a.text=await generate(q,s,controller.signal);a.generative=false}
+  }
   catch{a.text=controller.signal.aborted?'Generation stopped.':'I couldn’t start the local language model. Check Settings. The built-in planner is ready.'}
   finally{clearTimeout(timeout)}
   if(pending!==controller)return
   pending=null
  }
- s.chat.push({role:'nova',text:a.text,taskId:a.task?.id,next:a.next,slots:a.slots,report:a.report,setup:!!a.generative})
+ s.chat.push({role:'nova',text:a.text,source:a.source,taskId:a.task?.id,next:a.next,slots:a.slots,report:a.report,setup:!!a.generative})
  s.chat=s.chat.slice(-160);save()
- if(view!=='chat'&&a.generative&&s.model){toast('Nova replied','nav','Open','chat');return}
- navigate('chat')
+ if(!voice&&view!=='chat'&&a.generative&&s.model){toast('Nova replied','nav','Open','chat');return}
+ navigate(a.view||'chat')
  if(a.edit)editor(a.edit)
  if(a.complete)confirmBox('Complete task?',a.text,'toggle',a.complete,'Complete')
  if(a.focus)focusEditor('',a.focus)
+ return a
 }
 function updateTask(id){
  const t=task(id);if(!t)return
@@ -423,6 +486,7 @@ function updateTask(id){
 function addStep(){const el=$('#stepinput');if(el.value.trim()){steps.push({title:el.value.trim(),done:false});el.value='';$('#steps').innerHTML=stepList()}el.focus()}
 function notify(text){
  toast(text)
+ if(desktop){if(s.reminders){desktop.notify(text);voice?.remind(text)}return}
  if(s.reminders&&'Notification' in window&&Notification.permission==='granted'){try{new Notification('Nova',{body:text,icon:'assets/icon192.png'})}catch{navigator.serviceWorker?.getRegistration().then(r=>r?.showNotification('Nova',{body:text,icon:'assets/icon192.png'}))}}
 }
 function resetTimer(){s.timer.end=0;s.timer.remaining=s.timer.minutes*60;save();render()}
@@ -468,6 +532,7 @@ document.addEventListener('click',async e=>{
  if(element.closest('#notice'))$('#notice').classList.remove('on')
  switch(a){
  case 'close':reviewFile=null;hide();break
+ case 'native-open':case 'native-change':case 'native-backup':case 'native-import':case 'native-retry':if(desktop)await desktopFiles(a);break
  case 'db-settings':navigate('settings');$('#db-panel')?.scrollIntoView({block:'nearest'});break
  case 'db-folder':case 'db-unlink':case 'db-resume':case 'db-download':case 'db-confirm':case 'db-import':await handleDB(a);break
  case 'menu':if(matchMedia('(max-width: 920px)').matches){menuOpen=!menuOpen;$('#layout').classList.toggle('mobile-open',menuOpen)}else $('#layout').classList.toggle('collapsed');break
@@ -525,6 +590,7 @@ document.addEventListener('click',async e=>{
  case 'model':changeModel();break
  case 'reminders':
   if(s.reminders){s.reminders=false;changed('Desktop reminders off');break}
+  if(desktop){s.reminders=true;changed('Desktop reminders on');break}
   try{if(await Notification.requestPermission()==='granted'){s.reminders=true;changed('Desktop reminders on')}else toast('Allow notifications in your browser settings')}catch{toast('Desktop notifications unavailable in this browser')}
   break
  case 'install':if(installEvent){await installEvent.prompt();installEvent=null;render()}break
@@ -536,6 +602,12 @@ document.addEventListener('click',async e=>{
   if(!backup)return
   pending?.abort();pending=null;modelAbort?.abort()
   backup.model=false;backup.reminders=false
+  if(desktop){
+   if(saveDesktop(backup,true)){
+    s=backup;backup=null;baseChat='';navigate('home');toast('Backup restored')
+   }else hide()
+   break
+  }
   try{localStorage.setItem(STORE,JSON.stringify(backup));storageOK=true;$('#warning')?.remove()}catch{hide();toast('Not enough storage to restore. Your workspace is unchanged.');return}
   s=backup;s._savedAt=0;backup=null;baseChat='';save();navigate('home');toast('Backup restored');break
  }
@@ -604,5 +676,5 @@ window.addEventListener('storage',e=>{if(s&&e.key===STORE&&e.newValue){try{const
  }}catch{}}})
 document.addEventListener('visibilitychange',()=>{if(s&&!document.hidden&&$('#main').childElementCount)tick()})
 setupDatabase()
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
+if('serviceWorker' in navigator)if(!desktop)navigator.serviceWorker.register('./sw.js').catch(()=>{})
 

@@ -2,8 +2,8 @@ import {validBackup} from './model.mjs'
 
 // The SQLite file and the offline edition use the same portable format.
 export const DB_NAME='Novadabase.db'
-const novaApplication=0x4e4f5641, dbVersion=1
-const records={
+export const novaApplication=0x4e4f5641, dbVersion=1
+export const records={
  projects:['name','color'],
  tasks:['title','date','time','duration','priority','project','done','repeat','notes'],
  notes:['title','body','project','at','pinned'],
@@ -16,7 +16,7 @@ const limit=64*1024*1024
 const validDBState=x=>{
  try{return Boolean(validBackup(x))&&x.tasks.every(t=>typeof t.time==='string'&&typeof t.done==='boolean'&&t.duration>0&&t.duration<=1440)&&x.chat.every(m=>!m.slots||Array.isArray(m.slots))}catch{return false}
 }
-const validate=x=>{if(!validDBState(x))throw Error('This workspace contains invalid or incomplete records.');return x}
+export const validate=x=>{if(!validDBState(x))throw Error('This workspace contains invalid or incomplete records.');return x}
 const scalar=(db,sql)=>db.exec(sql)[0]?.values[0]?.[0]
 export function encodeDatabase(SQL,state){
  validate(state)
