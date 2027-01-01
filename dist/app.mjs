@@ -1,3 +1,4 @@
+import {DB_NAME, browserDatabase, encodeDatabase, decodeDatabase} from './database.mjs'
 import {uid,key,pad,today,timeNow,shift,format,label,when,monday,dateOf,timeString,timeEnd,sortTime,rank,prioritySort,plural,colors,priorities,newTask,sample,validBackup,clearSamples,complete} from './model.mjs'
 import {applicable,answer,generate,modelOptions} from './brain.mjs'
 const $=s=>document.querySelector(s)
@@ -10,7 +11,6 @@ const orb='<span class="orb" aria-hidden="true"></span>'
 const choices=(rows,sel)=>rows.map(([id,n])=>`<option value="${esc(id)}" ${String(id)===String(sel)?'selected':''}>${esc(n)}</option>`).join('')
 const D=$('#dialog'),STORE='nova.daily.v1'
 let s,storageOK=true
-try{const raw=localStorage.getItem(STORE);s=raw?JSON.parse(raw):sample();if(!raw)localStorage.setItem(STORE,JSON.stringify(s))}catch(e){s=sample();storageOK=false}
 let view='home',selected=today(),projectID='',filter='all',order='due',query='',day=today(),showDone=true,modal='',draft=null,steps=[],backup=null,toastTimer,pending=null,loading=false,modelStatus='',installEvent=null,baseChat='',menuOpen=false
 const project=id=>s.projects.find(p=>p.id===id)
 const task=id=>s.tasks.find(t=>t.id===id)
@@ -22,11 +22,122 @@ const dateName=d=>format(d,{weekday:'long',month:'long',day:'numeric',year:'nume
 const stamp=n=>label(key(new Date(n)))+' · '+timeString(timeNow(new Date(n)))
 function elapsed(n){const m=Math.floor((Date.now()-n)/60000);return m<1?'Just now':m<60?m+'m ago':m<1440?Math.floor(m/60)+'h ago':stamp(n)}
 const initial=()=>esc(s.name.trim().split(/\s+/).slice(0,2).map(n=>n[0]||'').join('').toUpperCase())
-function save(){
- try{if(!storageOK)throw Error('Storage unavailable');localStorage.setItem(STORE,JSON.stringify(s))}
+let database=null, dbSQL=null, dbInfo={mode:'opening',folder:'',saved:0}, reviewFile=null, dbBusy=false
+const mayLinkFolder=()=>typeof window.showDirectoryPicker==='function'&&window.top===window.self
+function dbLabel(){
+ const labels={opening:'Opening',ready:'On device',linked:'Connected',saving:'Saving…',permission:'Reconnect',paused:'File paused',changed:'Review file',error:'Save failed',unavailable:'Browser only'}
+ return labels[dbInfo.mode]||'Check storage'
+}
+function dbFlagged(){return ['changed','paused','permission','error','unavailable'].includes(dbInfo.mode)}
+function dbSidebar(){
+ return btn('db-settings','Local database · '+dbLabel(),icon('Database',18)+'<span>Database</span><i class="db-state '+(dbFlagged()?'attention':'')+'" title="'+dbLabel()+'"></i>','navitem db-side')
+}
+function dbSettings(){
+ const linked=!!dbInfo.folder, warning=dbFlagged(), busy=dbBusy||dbInfo.mode==='saving'||dbInfo.mode==='opening'
+ const control=(action,title,glyph,cl='secondary')=>btn(action,title,icon(glyph,16)+title,cl,'',busy?'disabled':'')
+ const whenSaved=dbInfo.saved?new Date(dbInfo.saved).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'}):''
+ return `<div class="db-head"><div class="db-emblem">${icon('Database',23)}</div><div class="fill"><h2>Local database</h2><span class="dbname">${DB_NAME}</span></div><span class="db-badge ${warning?'attention':''}" role="status">${dbLabel()}</span></div>
+ <p>${!database?'SQLite storage is unavailable here. Your browser workspace and JSON backups still work.':linked?'Nova saves your workspace on this device. '+(dbInfo.mode==='linked'?'Changes also save to the connected file.':'The browser copy remains available.'):'Nova saves your workspace in a local SQLite database in this browser. '+(mayLinkFolder()?'Choose a folder to keep an automatically updated file on your computer.':'Open Nova directly in desktop Chrome or Edge to connect a folder. You can also download a copy here.')}</p>
+ ${database?`<div class="db-info"><div>${icon('HardDrive',17)}<span>${linked?esc(dbInfo.folder)+' / '+DB_NAME:'Browser storage'}</span></div><small>${whenSaved?'Last local save · '+esc(whenSaved):'Waiting to save'}</small></div>`:''}
+ ${dbInfo.detail?'<p class="db-warning">'+esc(dbInfo.detail)+'</p>':''}
+ <div class="buttonrow">
+ ${database&&mayLinkFolder()&&!linked?control('db-folder','Connect folder','FolderPlus','primary'):''}
+ ${database&&linked&&warning?control('db-resume',dbInfo.mode==='changed'?'Review file':'Reconnect','RefreshCw','primary'):''}
+ ${database&&linked?control('db-unlink','Disconnect','FolderOpen'):''}
+ ${dbSQL?control('db-download','Download .db','Download')+control('db-import','Open .db','Upload'):''}
+ <input type="file" accept=".db,.sqlite,.sqlite3,application/vnd.sqlite3" hidden id="db-upload"></div>
+ <small>${linked?'Disconnecting keeps both copies. '+(!dbInfo.persistent?'Reconnect after each visit. ':''):''}The file includes chat and memories in plain text. Keep it in a private folder.</small>`
+}
+function dbPaint(info){
+ if(info)dbInfo=info
+ const el=$('#db-panel');if(el)el.innerHTML=dbSettings()
+ const side=$('.db-side');if(side)side.outerHTML=dbSidebar()
+ const banner=$('#db-alert')
+ if(banner){
+  const show=dbFlagged()&&view!=='settings'
+  banner.hidden=!show
+  banner.innerHTML=show?icon('TriangleAlert',16)+'<span>'+esc(dbInfo.detail||'Local database unavailable.')+'</span>'+btn('db-settings','Check database','Check database','link'):''
+ }
+}
+function writeCache(){
+ try{localStorage.setItem(STORE,JSON.stringify(s));storageOK=true;$('#warning')?.remove()}
  catch{storageOK=false;warnStorage()}
 }
-function warnStorage(){if(!$('#warning'))$('#layout').insertAdjacentHTML('beforebegin','<div id="warning">Storage unavailable. Export a backup in Settings before leaving this page.</div>')}
+function save(){
+ s._savedAt=Math.max(Date.now(),(Number(s._savedAt)||0)+1)
+ writeCache()
+ if(database)database.save(structuredClone(s)).catch(()=>toast('Database save failed. Export a backup.','db-settings','Settings'))
+}
+function warnStorage(){
+ if(!$('#warning'))$('#layout').insertAdjacentHTML('beforebegin','<div id="warning">'+(database?'Browser cache unavailable. Wait for SQLite to finish saving before leaving.':'Storage unavailable. Export a backup before leaving this page.')+'</div>')
+}
+async function setupDatabase(){
+ let cached=null
+ try{
+  const raw=localStorage.getItem(STORE);if(raw){cached=JSON.parse(raw);if(!validBackup(cached))throw Error('Unreadable browser cache')}
+ }catch{cached=null;storageOK=false}
+ s=cached||sample()
+ try{
+  const inline=$('#nova-sqlite')
+  const source=inline?{wasmBinary:Uint8Array.from(atob(inline.textContent.trim()),c=>c.charCodeAt(0))}:{locateFile:()=>new URL('./vendor/sql-wasm.wasm',document.baseURI).href}
+  dbSQL=await window.initSqlJs(source)
+  const driver=await browserDatabase(dbSQL,STORE,dbPaint)
+  s=await driver.load(s)
+  database=driver
+  if(storageOK)writeCache()
+ }catch(e){
+  dbInfo={mode:'unavailable',detail:'SQLite could not open. Changes stay in the browser cache. Export a backup before clearing browser data.'}
+  if(!cached&&storageOK)writeCache()
+ }
+ render();tick();setInterval(tick,1000)
+}
+async function handleDB(action){
+ if(dbBusy)return
+ if(action==='db-import'){const input=$('#db-upload');input.value='';input.click();return}
+ dbBusy=true;dbPaint()
+ try{
+  if(action==='db-folder'||action==='db-resume'){
+   let result
+   if(action==='db-folder'){
+    const dir=await window.showDirectoryPicker({id:'nova-database',mode:'readwrite',startIn:'documents'})
+    result=await database.choose(dir)
+   }else result=await database.reconnect()
+   if(result){
+    reviewFile=result
+    const state=result.state
+    dialog('db-confirm','Open the existing database?',`<p class="description">${esc(result.link.folder)} / ${DB_NAME} contains ${plural(state.tasks.length,'task')} and ${plural(state.notes.length,'note')}. Opening it will replace this browser’s workspace. The existing file will be used for future saves.</p>
+     <div class="buttonrow">${btn('export','Back up current workspace',icon('Download',15)+'Back up current workspace','link')}</div>
+     <div class="footer">${btn('close','Cancel','Cancel','secondary')}${btn('db-confirm','Open database','Open database','primary')}</div>`,'','compact')
+   }else if(dbInfo.mode==='linked')toast('Connected to '+DB_NAME)
+  }else if(action==='db-confirm'&&reviewFile){
+   const restored=await database.useExisting(reviewFile)
+   pending?.abort();pending=null;modelAbort?.abort()
+   restored.reminders=false;restored.model=false
+   s=restored;reviewFile=null;baseChat='';writeCache();navigate('home');toast('Opened '+DB_NAME)
+  }else if(action==='db-unlink'){
+   await database.disconnect();toast('Folder disconnected. Your file was kept.')
+  }else if(action==='db-download'){
+   const blob=new Blob([encodeDatabase(dbSQL,s)],{type:'application/vnd.sqlite3'})
+   const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=DB_NAME;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+  }
+ }catch(e){
+  if(e.name==='AbortError')return
+  const text=e.name==='NotAllowedError'?'Folder permission was not granted.':e.name==='NotFoundError'?'The linked file was moved or removed. Disconnect and choose a folder again.':e.name==='SecurityError'?'Open Nova directly in a browser tab and try again.':'Unable to use that database. Select a private folder with a valid Nova file, or an empty folder.'
+  if(D.open)hide()
+  dialog('db-error','Database connection',`<p class="description">${esc(text)} Your current workspace is unchanged.</p><div class="footer">${btn('close','Close dialog','Close','primary')}</div>`,'','compact')
+ }finally{dbBusy=false;dbPaint()}
+}
+async function openDBFile(file){
+ if(!file)return
+ try{
+  if(file.size>64*1024*1024)throw Error('Too large')
+  const data=decodeDatabase(dbSQL,new Uint8Array(await file.arrayBuffer()))
+  backup=data
+  confirmBox('Import SQLite database?',plural(data.tasks.length,'task')+' and '+plural(data.notes.length,'note')+' will replace the current workspace.'+(dbInfo.folder?' This will also update your connected file.':' This imports a copy. Use Connect folder for automatic saves.'),'restore','','Import database')
+ }catch{toast('Select a valid Nova SQLite database under 64 MB.')}
+}
+window.addEventListener('beforeunload',e=>{if(database?.jobs||dbBusy){e.preventDefault();e.returnValue=true}})
+
 function log(text,type='log',project=''){s.updates.unshift({id:uid(),text,type,project,at:Date.now()})}
 function toast(text,action='',title='',id=''){
  clearTimeout(toastTimer)
@@ -60,6 +171,7 @@ function shell(){
  ${s.projects.map(p=>btn('nav',p.name,`<span class="pdot" style="${tone(p.id)}"></span><span class="truncate">${esc(p.name)}</span>`,'navitem proj '+(projectID===p.id?'active':''),'proj-'+p.id)).join('')}
  ${!s.projects.length?btn('project','Add project',icon('Plus',16)+'Add project','navitem muted'):''}</section>
  <div class="bottomnav">
+ ${dbSidebar()}
  ${btn('nav','Settings',icon('Settings',19)+'Settings','navitem '+(view==='settings'?'active':''),'settings')}
  ${btn('nav','Local AI settings',`<span class="led"></span>Local AI active`,'local','settings')}
  </div>
@@ -80,6 +192,7 @@ function render(){
  if(!storageOK)warnStorage()
  if(view==='chat')scrollMessages()
  if(view==='settings')checkModel()
+ dbPaint()
 }
 const prompts=[['CalendarRange','Plan my day'],['Target','What’s next?'],['AlignLeft','Daily summary']]
 const quick=()=>`<div class="quick">${prompts.map(([i,t])=>btn('ask',t,icon(i,16)+t,'',t)).join('')}</div>`
@@ -175,7 +288,8 @@ function chat(){
 function scrollMessages(){requestAnimationFrame(()=>{const e=$('.messages');if(e)e.scrollTop=e.scrollHeight})}
 function settings(){
  return heading('Settings','Manage your workspace and on-device assistant.')+`
- <div class="stack"><section class="panel settings">
+ <div class="stack"><section class="panel settings" id="db-panel">${dbSettings()}</section>
+ <section class="panel settings">
  <h2>${icon('UserRound',19)}Profile</h2>
  <form id="profile"><label>Display name<input name="name" maxlength="60" value="${esc(s.name)}" required></label><button class="primary">Save name</button></form>
  <div class="setting"><div><b>Desktop reminders</b><p>Show a notification when a timed task is due or a focus session ends. Keep Nova open for reminders.</p></div>${btn('reminders','Toggle reminders',s.reminders?'On':'Off',s.reminders?'primary':'secondary')}</div>
@@ -186,7 +300,7 @@ function settings(){
  <small id="model-status">${esc(modelStatus||'Checking availability…')}</small></div>${btn('model','Manage local language model',s.model?'Disable':'Enable','secondary','',(!s.model||loading)?'disabled id="modelbtn"':'id="modelbtn"')}</div>
  <div class="setting"><div><b>Memory</b><p>Tell Nova “Remember that…” to save preferences. Tell Nova when you start work or which project you prefer. Nova uses this to suggest times and break priority ties.</p></div>${btn('memory','Add memory',icon('Plus',16)+'Memory','secondary')}</div>
  ${s.memory.map(m=>'<div class="memoryrow"><span>'+esc(m.text)+'</span>'+ib('forget','Forget memory','Trash2',m.id,16)+'</div>').join('')}</section>
- <section class="panel settings"><h2>${icon('Database',19)}Workspace data</h2><p>Tasks, notes, updates and conversations are stored only in this browser profile. Clearing site data removes them. Export a backup before switching devices. A backup includes your chat and memories.</p>
+ <section class="panel settings"><h2>${icon('Database',19)}Workspace data</h2><p>Clearing site data removes the browser copy. A connected file on your computer stays in its folder. Export a JSON backup to move your workspace, including chats and memories.</p>
  <div class="buttonrow">${btn('export','Export backup',icon('Download',16)+'Export backup','primary')}${btn('import','Restore backup',icon('Upload',16)+'Restore backup','secondary')}<input hidden id="backup" type="file" accept=".json,application/json"></div>
  ${s.samples?'<div class="setting"><div><b>Example workspace</b><p>Keep your own changes and remove the remaining sample items.</p></div>'+btn('clear-samples','Remove samples','Remove samples','secondary danger')+'</div>':''}</section></div>`
 }
@@ -340,7 +454,7 @@ async function importData(file){
  if(!file)return
  try{
   const data=JSON.parse(await file.text());if(!validBackup(data))throw Error()
-  backup=data;confirmBox('Restore this backup?',plural(data.tasks.length,'task')+' and '+plural(data.notes.length,'note')+' will replace this workspace, including its history.','restore','','Restore backup')
+  backup=data;confirmBox('Restore this backup?',plural(data.tasks.length,'task')+' and '+plural(data.notes.length,'note')+' will replace this workspace, including its history.'+(dbInfo.folder?' This will also update your connected database.':''),'restore','','Restore backup')
  }catch{toast('Could not read this Nova backup. Choose a valid JSON file.')}
 }
 function exportData(){
@@ -353,7 +467,9 @@ document.addEventListener('click',async e=>{
  const {action:a,id}=element.dataset
  if(element.closest('#notice'))$('#notice').classList.remove('on')
  switch(a){
- case 'close':hide();break
+ case 'close':reviewFile=null;hide();break
+ case 'db-settings':navigate('settings');$('#db-panel')?.scrollIntoView({block:'nearest'});break
+ case 'db-folder':case 'db-unlink':case 'db-resume':case 'db-download':case 'db-confirm':case 'db-import':await handleDB(a);break
  case 'menu':if(matchMedia('(max-width: 920px)').matches){menuOpen=!menuOpen;$('#layout').classList.toggle('mobile-open',menuOpen)}else $('#layout').classList.toggle('collapsed');break
  case 'nav':navigate(id);break
  case 'search':dialog('search','Search',`<div class="filterbox">${icon('Search',18)}<input autofocus id="searchfield" placeholder="Search tasks, projects, notes and updates..." aria-label="Search"></div><div id="results">${searchList()}</div>`);break
@@ -421,7 +537,7 @@ document.addEventListener('click',async e=>{
   pending?.abort();pending=null;modelAbort?.abort()
   backup.model=false;backup.reminders=false
   try{localStorage.setItem(STORE,JSON.stringify(backup));storageOK=true;$('#warning')?.remove()}catch{hide();toast('Not enough storage to restore. Your workspace is unchanged.');return}
-  s=backup;backup=null;baseChat='';navigate('home');toast('Backup restored');break
+  s=backup;s._savedAt=0;backup=null;baseChat='';save();navigate('home');toast('Backup restored');break
  }
 })
 document.addEventListener('submit',e=>{
@@ -463,8 +579,10 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  if(e.target.id==='sort'){order=e.target.value;$('#taskrows').innerHTML=taskRows()}
  if(e.target.id==='backup')importData(e.target.files[0])
+ if(e.target.id==='db-upload')openDBFile(e.target.files[0])
 })
 document.addEventListener('keydown',e=>{
+ if(!s||!$('.searchbox'))return
  if(e.key==='Escape'&&!D.open){menuOpen=false;$('#layout').classList.remove('mobile-open')}
  if(e.key==='Enter'&&e.target.id==='stepinput'){e.preventDefault();addStep()}
  if(e.key==='Enter'&&e.target.id==='searchfield'){e.preventDefault();$('#results button')?.click()}
@@ -474,7 +592,7 @@ document.addEventListener('keydown',e=>{
 })
 D.addEventListener('cancel',()=>{modal=''})
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;if(view==='settings'&&!D.open)render()})
-window.addEventListener('storage',e=>{if(e.key===STORE&&e.newValue){try{const other=JSON.parse(e.newValue);if(validBackup(other)){
+window.addEventListener('storage',e=>{if(s&&e.key===STORE&&e.newValue){try{const other=JSON.parse(e.newValue);if(validBackup(other)&&JSON.stringify(other)!==JSON.stringify(s)){
  const collection=({project:'projects',task:'tasks',note:'notes',log:'updates'})[modal]
  if(D.open&&draft?.id&&collection){
   const before=s[collection].find(x=>x.id===draft.id),after=other[collection].find(x=>x.id===draft.id)
@@ -484,7 +602,7 @@ window.addEventListener('storage',e=>{if(e.key===STORE&&e.newValue){try{const ot
  s=other;if(projectID&&!project(projectID))projectID=''
  if(!document.activeElement?.closest('#profile'))render()
  }}catch{}}})
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()})
-render();tick();setInterval(tick,1000)
+document.addEventListener('visibilitychange',()=>{if(s&&!document.hidden&&$('#main').childElementCount)tick()})
+setupDatabase()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
 

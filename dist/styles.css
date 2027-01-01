@@ -82,3 +82,18 @@ dialog{padding:25px;border:0;border-radius:20px;box-shadow:0 25px 95px #142a3540
 @media(max-width:385px){.today-date{font-size:.78rem}.newtask span{display:none}.newtask{padding:8px}.intro{padding-inline:12px}.quick button{font-size:.69rem}.askbar input{font-size:.78rem}.taskpanel .panel-heading{gap:6px}.taskpanel .ib{width:26px}.panel-heading .link{font-size:.76rem}.progress .mini-ring{display:none}.heading p{font-size:.8rem}.intro p{margin-bottom:56px}.intro h1{font-size:1.45rem}.hero{background-position:67% -38px}.calendar{padding-inline:9px}.focusbody{gap:7px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
+
+/* Device storage */
+.db-loading{padding:30vh 0;text-align:center;color:var(--muted)}
+.db-side .db-state{margin-left:auto;width:8px;height:8px;border-radius:50%;background:#1eae8b;box-shadow:0 0 0 3px #e0f8ee}
+.db-side .attention{background:#e3a042;box-shadow:0 0 0 3px #fff2de}
+#db-panel{overflow-wrap:anywhere}
+.db-head,.db-info,.db-info>div,#db-alert:not([hidden]){display:flex;gap:12px;align-items:center}
+.db-head{margin-bottom:14px}.db-head h2{margin:0 0 3px}.db-emblem{display:grid;place-items:center;height:44px;width:44px;border-radius:13px;color:var(--teal);background:#e4f8f1}
+.dbname{font-size:.875rem;color:#53656b}.db-badge{background:#e4f8f1;color:#06765c;border-radius:8px;font-size:.8rem;font-weight:600;padding:7px 10px}.db-badge.attention{background:#fff1dd;color:#90522c}
+.db-info{justify-content:space-between;gap:8px;flex-wrap:wrap;border:1px solid var(--border);padding:14px;background:#f7faf9;border-radius:12px;margin-top:15px}
+.db-info>div{min-width:0;font-size:.875rem;gap:9px}.db-info svg{color:var(--teal)}.db-info small{margin:0}#db-panel>small{margin-top:15px}
+#db-panel .db-warning,#db-alert:not([hidden]){background:#fff4e4;border-radius:10px;color:#805531;padding:12px 14px;margin-top:14px;font-size:.875rem}
+#db-alert:not([hidden]){margin-inline:var(--gutter);flex-wrap:wrap}#db-alert .link{margin-left:auto}
+@media(max-width:600px){.db-emblem{display:none}.db-head{gap:6px}.db-head h2{font-size:1rem}.dbname,.db-badge{font-size:.78rem}.db-badge{padding:6px 8px}#db-panel .buttonrow{gap:8px}#db-panel .secondary,#db-panel .primary{padding:9px 11px}}
+

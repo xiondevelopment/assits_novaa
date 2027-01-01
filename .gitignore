@@ -5,3 +5,7 @@ Nova-backup-*.json
 node_modules/
 .DS_Store
 Thumbs.db
+
+Novadabase.db
+*.db
+*.db-*

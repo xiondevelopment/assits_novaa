@@ -11,6 +11,7 @@
 <link rel="preload" href="assets/Inter_400Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="preload" href="assets/Inter_700Bold.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="styles.css">
+<script defer src="vendor/sql-wasm.js"></script>
 <script defer src="assets/icons.js"></script>
 <script type="module" src="app.mjs"></script>
 </head>
@@ -21,7 +22,8 @@
 <button class="scrim" data-action="menu" aria-label="Close navigation"></button>
 <div class="workspace">
 <header id="top"></header>
-<main id="main" tabindex="-1"></main>
+<div id="db-alert" hidden></div>
+<main id="main" tabindex="-1"><div class="db-loading" role="status">Opening Nova…</div></main>
 </div>
 </div>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
