@@ -55,3 +55,20 @@ The optional language model adapter is tested using a mock. The test suite does 
 
 - [Inter font license](dist/assets/Inter-OFL.txt)
 - [Lucide icon license](dist/assets/lucide-LICENSE.txt)
+
+## Nova Desktop for Windows x64
+
+Run Nova-Setup.exe for a per-user install with Desktop and Start menu shortcuts. For the portable edition, extract the entire ZIP and launch Nova.exe inside the Nova folder. Keep the runtime files with the executable. Both editions share your Windows profile's data. Neither requires Node or a database server on the target PC.
+
+- Nova opens a native SQLite connection at `%LOCALAPPDATA%\Nova\data\Novadabase.db` on first launch. Choose **Database → Show folder** to see it. Data stays on this PC in plain text, including memories and chat. Use a private local folder.
+- To migrate, choose **Database → Download .db** in the original browser profile, then **Database → Import .db** in Nova Desktop. Check the record counts and confirm. The desktop app imports a copy, leaving your web data alone. JSON backups also work under **Settings → Restore backup**. Re-enable reminders after importing.
+- **Change folder** copies the current workspace to a new folder and remembers it for the next launch. Select a folder without an existing Novadabase.db. The old file stays in place. Avoid editing the active file from other programs.
+- **Save a copy** creates a snapshot with a new name. The backups subfolder holds the latest 14 daily snapshots taken while Nova runs and separate pre-restore snapshots. Use **Import .db** to recover a snapshot. If the database fails to open, check the drive first or choose a fresh folder and import a backup. Keep separate backups on another drive too.
+- Closing the window keeps Nova in the tray. Right-click the tray icon to enable **Start with Windows** or **Quit Nova**. Quit before updating or uninstalling. Uninstalling keeps the workspace. Reminders need a running app and Windows notifications enabled.
+- The local planner works offline. The browser-specific optional language model may be unavailable in Electron.
+
+### Build and check
+
+On Linux with Node 24, curl, unzip, zip and NSIS 3 on PATH, run `npm ci`, `npm test`, then `npm run windows`. The script verifies the pinned Electron runtime and creates the unsigned installer and portable ZIP in build/. The build includes only the desktop runtime scripts, web assets and package metadata. No personal database is bundled.
+
+The Windows smoke test uses an isolated test profile to create a task, verify tray behavior and reopen the same workspace. The desktop connection uses node:sqlite, transactions, schema checks and the web edition's table layout. The web and offline builds continue to use sql.js.
