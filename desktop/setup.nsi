@@ -3,14 +3,13 @@ RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "x64.nsh"
 Name "Nova"
-OutFile "../build/Nova-Setup.exe"
+OutFile "../build/Nova-Voice-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Nova"
-SetCompressor /SOLID lzma
-SetCompressorDictSize 16
+SetCompressor zlib
 !define MUI_ICON "../build/Nova.ico"
 !define MUI_UNICON "../build/Nova.ico"
 !define MUI_WELCOMEPAGE_TITLE "Install Nova Desktop"
-!define MUI_WELCOMEPAGE_TEXT "Plan your day, save notes and set reminders on this PC.$\r$\n$\r$\nNova installs for your Windows account. The database stays separate from the program files.$\r$\n$\r$\nBefore updating, choose Quit Nova from the system tray."
+!define MUI_WELCOMEPAGE_TEXT "Talk to Nova in English, Hindi or Hinglish. Open Settings to turn on Hey Nova and configure conversation modes.$\r$\n$\r$\nNova installs for your Windows account. The database stays separate from the program files.$\r$\n$\r$\nBefore updating, choose Quit Nova from the system tray."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Nova.exe"
@@ -29,13 +28,36 @@ FunctionEnd
 
 Section "Nova"
   SetShellVarContext current
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "..\build\voice-cache\vc_redist.x64.exe"
+  ${DisableX64FSRedirection}
+  IfFileExists "$SYSDIR\msvcp140_codecvt_ids.dll" 0 needruntime
+  IfFileExists "$SYSDIR\vcruntime140_1.dll" 0 needruntime
+  IfFileExists "$SYSDIR\vcomp140.dll" ready
+  needruntime:
+  ${EnableX64FSRedirection}
+  MessageBox MB_OKCANCEL "Voice features need the Microsoft Visual C++ runtime. Select OK to open the included Microsoft installer." IDOK runtime
+  Abort
+  runtime:
+  ExecWait '"$PLUGINSDIR\vc_redist.x64.exe" /install /passive /norestart' $0
+  IfErrors fail
+  StrCmp $0 0 installed
+  StrCmp $0 3010 installed
+  StrCmp $0 1638 installed
+  fail:
+  MessageBox MB_OK "Install the Microsoft Visual C++ x64 runtime, then run Nova Setup again."
+  Abort
+  ready:
+  ${EnableX64FSRedirection}
+  installed:
   SetOutPath "$INSTDIR"
   File /r "..\build\Nova\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$DESKTOP\Nova.lnk" "$INSTDIR\Nova.exe"
   CreateShortCut "$SMPROGRAMS\Nova.lnk" "$INSTDIR\Nova.exe"
   WriteRegStr HKCU "${UnKey}" "DisplayName" "Nova Desktop"
-  WriteRegStr HKCU "${UnKey}" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "${UnKey}" "DisplayVersion" "2.0.0"
   WriteRegStr HKCU "${UnKey}" "Publisher" "xiondevelopment"
   WriteRegStr HKCU "${UnKey}" "DisplayIcon" "$INSTDIR\Nova.exe"
   WriteRegStr HKCU "${UnKey}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

@@ -17,7 +17,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci --ignore-scripts
       - run: npm test
+      - name: Prepare verified voice assets
+        run: node desktop/prepare.mjs
       - name: Start Electron, save a task and reopen the database
         shell: pwsh
         run: |
@@ -25,6 +28,7 @@ jobs:
           if ((Get-FileHash runtime.zip).Hash -ne 'ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600') { throw 'Unexpected Electron binary' }
           Expand-Archive runtime.zip runtime
           $env:NOVA_TEST_DIR = Join-Path $env:RUNNER_TEMP ("nova-smoke-" + [guid]::NewGuid())
+          $env:NOVA_CHECK_SPEECH = '1'
           foreach ($stage in @('created','reopened')) {
             $env:NOVA_REOPEN = if ($stage -eq 'reopened') {'1'} else {'0'}
             $proc = Start-Process runtime/electron.exe -ArgumentList "desktop/smoke.mjs" -PassThru -Wait

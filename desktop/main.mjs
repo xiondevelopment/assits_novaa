@@ -1,3 +1,4 @@
+import { connectVoice } from './voice.mjs'
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, shell, Tray, nativeImage } from 'electron'
 import { join, dirname, isAbsolute } from 'node:path'
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
@@ -53,6 +54,7 @@ function openStore() {
 
 function desktopIPC() {
   const trusted=e=>e.sender===win.webContents && e.senderFrame===win.webContents.mainFrame && e.senderFrame.url===entry
+  connectVoice(win,home,trusted,show)
   ipcMain.handle('nova:load', e=>{
     if (!trusted(e)) throw Error('Invalid window')
     return {state:store.state,info:info()}
@@ -107,7 +109,9 @@ function desktopIPC() {
 function setupTray() {
   tray=new Tray(nativeImage.createFromPath(icon).resize({width:20,height:20}))
   tray.setToolTip('Nova • Open your workspace')
-  const items=[{label:'Open Nova',click:show}]
+  const items=[{label:'Open Nova',click:show},
+    {label:'Speak to Nova',click:()=>{show();win.webContents.send('nova:signal','mic')}},
+    {label:'Turn microphone off',click:()=>win.webContents.send('nova:signal','off')}]
   if (process.platform==='win32' && app.isPackaged) {
     items.push({label:'Start with Windows',type:'checkbox',checked:app.getLoginItemSettings().openAtLogin,
       click:item=>app.setLoginItemSettings({openAtLogin:item.checked})})
@@ -119,14 +123,14 @@ function setupTray() {
 
 function serveUI() {
   const types={html:'text/html',css:'text/css',mjs:'text/javascript',js:'text/javascript',svg:'image/svg+xml',png:'image/png',webp:'image/webp',ttf:'font/ttf'}
-  const csp="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  const csp="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   protocol.handle('nova',request=>{
     const url=new URL(request.url)
     const name=url.pathname.slice(1)
-    if (url.host!=='app'|| !/^(index\.html|styles\.css|(app|brain|model|database)\.mjs|assets\/[a-zA-Z0-9_-]+\.(js|ttf|webp|png|svg))$/.test(name))
+    if (url.host!=='app'|| !/^(index\.html|(styles|voice)\.css|(app|brain|model|database|voice|commands|capture)\.mjs|assets\/[a-zA-Z0-9_-]+\.(js|ttf|webp|png|svg))$/.test(name))
       return new Response(null,{status:404})
     let bytes=readFileSync(join(root,name))
-    if (name==='index.html') bytes=bytes.toString().replace(/^.*(?:app\.webmanifest|vendor\/sql-wasm\.js).*$/gm,'')
+    if (name==='index.html') bytes=bytes.toString().replace('</head>','<link rel="stylesheet" href="voice.css"></head>').replace(/^.*(?:app\.webmanifest|vendor\/sql-wasm\.js).*$/gm,'')
     return new Response(bytes,{headers:{'Content-Type':types[name.split('.').pop()],'Content-Security-Policy':csp}})
   })
 }

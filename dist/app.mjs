@@ -10,6 +10,7 @@ const go=(page,text,cl='')=>btn('nav',text,text,cl,page)
 const orb='<span class="orb" aria-hidden="true"></span>'
 const choices=(rows,sel)=>rows.map(([id,n])=>`<option value="${esc(id)}" ${String(id)===String(sel)?'selected':''}>${esc(n)}</option>`).join('')
 const D=$('#dialog'),STORE='nova.daily.v1'
+let voice=null
 const desktop=window.novaDesktop
 let s,storageOK=true
 let view='home',selected=today(),projectID='',filter='all',order='due',query='',day=today(),showDone=true,modal='',draft=null,steps=[],backup=null,toastTimer,pending=null,loading=false,modelStatus='',installEvent=null,baseChat='',menuOpen=false
@@ -105,6 +106,8 @@ async function setupDatabase(){
   try{
    const {state,info}=await desktop.load()
    s=state;dbInfo=info
+   try{voice=await (await import('./voice.mjs')).initVoice({ask,toast,getState:()=>s})}
+   catch(e){console.error('Voice setup failed',e)}
    render();dbPaint();tick();setInterval(tick,1000)
   }catch{$('#main').textContent='Could not load the desktop workspace. Quit Nova from the tray and restart.'}
   return
@@ -227,13 +230,14 @@ function shell(){
  <div class="bottomnav">
  ${dbSidebar()}
  ${btn('nav','Settings',icon('Settings',19)+'Settings','navitem '+(view==='settings'?'active':''),'settings')}
- ${btn('nav','Local AI settings',`<span class="led"></span>Local AI active`,'local','settings')}
+ ${btn('nav','Local AI settings',`<span class="led"></span>${desktop?'Voice &amp; AI settings':'Local AI active'}`,'local','settings')}
  </div>
  ${btn('nav','Profile and settings',`<span class="avatar">${initial()}</span><span class="who"><b class="truncate">${esc(s.name)}</b><small>Personal workspace</small></span>${icon('ChevronsUpDown',15)}`,'profile','settings')}`
  $('#top').innerHTML=`<div class="bar">${ib('menu','Toggle sidebar','PanelLeft','',19,'desktop')}${ib('menu','Navigation','Menu','',22,'mobile')}<span class="bar-divider"></span>
  <span class="today-date">${icon('CalendarDays',17)}<span class="desktop">${dateName(today())}</span><span class="mobile">${format(today(),{weekday:'short',month:'short',day:'numeric'})}</span></span>
  <span class="fill"></span>
  ${btn('search','Search workspace',icon('Search',17)+'<span>Search...</span><kbd>Ctrl K</kbd>','searchbox')}
+ ${voice?.button(false)||''}
  ${btn('alerts','Notifications',icon('Bell',20)+(s.updates.some(u=>u.at>s.read)?'<i></i>':''),'ib bell')}
  ${btn('add','New task',icon('Plus',18)+'<span>New task</span>','primary newtask')}</div>`
 }
@@ -245,12 +249,13 @@ function render(){
  if(previous&&$('#heroinput'))$('#heroinput').value=previous
  if(!storageOK)warnStorage()
  if(view==='chat')scrollMessages()
- if(view==='settings')checkModel()
+ if(view==='settings'&&!desktop)checkModel()
+ voice?.paint()
  dbPaint()
 }
 const prompts=[['CalendarRange','Plan my day'],['Target','What’s next?'],['AlignLeft','Daily summary']]
 const quick=()=>`<div class="quick">${prompts.map(([i,t])=>btn('ask',t,icon(i,16)+t,'',t)).join('')}</div>`
-const askform=(id,placeholder)=>`<form class="askbar" id="${id}">${orb}<input id="${id}input" aria-label="Ask Nova" autocomplete="off" maxlength="2000" name="ask" placeholder="${placeholder}" ${id==='chat'?'value="'+esc(baseChat)+'"':''}>${pending?ib('stop-model','Stop generating','Square','',15,'send'):`<button class="send" aria-label="Send to Nova">${icon('Send',18)}</button>`}</form>`
+const askform=(id,placeholder)=>`<form class="askbar" id="${id}">${orb}<input id="${id}input" aria-label="Ask Nova" autocomplete="off" maxlength="2000" name="ask" placeholder="${placeholder}" ${id==='chat'?'value="'+esc(baseChat)+'"':''}>${voice?.button(true)||''}${pending?ib('stop-model','Stop generating','Square','',15,'send'):`<button class="send" aria-label="Send to Nova">${icon('Send',18)}</button>`}</form>`
 function home(){
  const list=s.tasks.filter(t=>t.date===today()).sort(rank)
  const done=list.filter(t=>t.done).length,left=list.length-done,high=list.filter(t=>!t.done&&t.priority===1).length
@@ -331,18 +336,18 @@ function updatePage(){
  <section class="panel"><div class="panel-heading"><h2>Activity</h2><span class="fill"></span>${btn('ask','Daily summary',icon('AlignLeft',16)+'Daily summary','link','Daily summary')}</div>${updatesList(s.updates)}</section>`
 }
 function chat(){
- return heading('Ask Nova','Your personal assistant · '+(s.model?'Local language model enabled':'On-device planner'),s.chat.length?btn('clear-chat','Clear chat',icon('Trash2',16)+'Clear chat','secondary'):'')+`
+ return heading('Ask Nova','Your personal assistant · '+(voice?voice.mode():s.model?'Local language model enabled':'On-device planner'),s.chat.length?btn('clear-chat','Clear chat',icon('Trash2',16)+'Clear chat','secondary'):'')+`
  <section class="panel conversation"><div class="messages" role="log" aria-live="polite">
- ${s.chat.length?s.chat.map((m,i)=>`<div class="message ${m.role}">${m.role==='nova'?orb:''}<div><div class="bubble">${esc(m.text)}</div>${m.role==='nova'?'<div class="message-tools">'+ib('copy','Copy message','Copy',i,15)+(m.report?btn('save-summary','Save to Notes','Save to notes','link',i):'')+(m.taskId&&task(m.taskId)?btn('task','Open task','Open task','link',m.taskId):'')+(m.next&&task(m.next)&&!task(m.next).done?btn('start-next','Focus on task','Focus on task','link',m.next):'')+(m.slots?.length&&!m.applied?btn('apply-plan','Schedule suggested times','Schedule suggested times','link',i):'')+(m.setup?go('settings','AI settings','link'):'')+'</div>':''}</div></div>`).join(''):
+ ${s.chat.length?s.chat.map((m,i)=>`<div class="message ${m.role}">${m.role==='nova'?orb:''}<div><div class="bubble">${esc(m.text)}</div>${m.role==='nova'?'<div class="message-tools">'+ib('copy','Copy message','Copy',i,15)+(voice?'<button type="button" class="link" data-voice="replay" data-index="'+i+'">Listen</button>':'')+(m.source?'<span class="voice-source">'+esc(m.source)+'</span>':'')+(m.report?btn('save-summary','Save to Notes','Save to notes','link',i):'')+(m.taskId&&task(m.taskId)?btn('task','Open task','Open task','link',m.taskId):'')+(m.next&&task(m.next)&&!task(m.next).done?btn('start-next','Focus on task','Focus on task','link',m.next):'')+(m.slots?.length&&!m.applied?btn('apply-plan','Schedule suggested times','Schedule suggested times','link',i):'')+(m.setup?go('settings','AI settings','link'):'')+'</div>':''}</div></div>`).join(''):
  `<div class="welcome">${orb}<h2>What can I help with?</h2><p>Ask me to plan your day, remember a preference or log a work update.</p>
  <div class="ideas">${['Remind me to call a client tomorrow at 3 PM','Remember that I prefer quiet mornings','What can you do?'].map(x=>btn('prefill',x,x,'secondary',x)).join('')}</div></div>`}
- ${pending?'<div class="message">'+orb+'<div class="bubble">Thinking on this device…</div></div>':''}</div>
+ ${pending?'<div class="message">'+orb+'<div class="bubble">Thinking…</div></div>':''}</div>
  <div class="compose">${quick()}${askform('chat','Message Nova...')}<small>${icon('LockKeyhole',13)} Saved ${desktop?'on this device':'in this browser'}. ${go('settings','Manage local AI','link')}</small></div></section>`
 }
 function scrollMessages(){requestAnimationFrame(()=>{const e=$('.messages');if(e)e.scrollTop=e.scrollHeight})}
 function settings(){
  return heading('Settings','Manage your workspace and on-device assistant.')+`
- <div class="stack"><section class="panel settings" id="db-panel">${dbSettings()}</section>
+ <div class="stack">${voice?.settings()||''}<section class="panel settings" id="db-panel">${dbSettings()}</section>
  <section class="panel settings">
  <h2>${icon('UserRound',19)}Profile</h2>
  <form id="profile"><label>Display name<input name="name" maxlength="60" value="${esc(s.name)}" required></label><button class="primary">Save name</button></form>
@@ -350,8 +355,8 @@ function settings(){
  ${installEvent?'<div class="setting"><div><b>Install on this device</b></div>'+btn('install','Install Nova','Install','secondary')+'</div>':''}</section>
  <section class="panel settings"><h2>${icon('Cpu',19)}Local AI</h2>
  <div class="setting"><div><b>Nova planner</b><p>Runs locally without an API key. A small, built-in text classifier recognizes planning requests. Explicit commands can add tasks, take notes and log work.</p></div><span class="good">Active</span></div>
- <div class="setting"><div><b>On-device language model</b><p>For open-ended questions and writing, Nova can use a compatible browser’s built-in English language model. The first download may be several GB. Your messages and workspace context stay on this device.</p>
- <small id="model-status">${esc(modelStatus||'Checking availability…')}</small></div>${btn('model','Manage local language model',s.model?'Disable':'Enable','secondary','',(!s.model||loading)?'disabled id="modelbtn"':'id="modelbtn"')}</div>
+ ${desktop?'':`<div class="setting"><div><b>On-device language model</b><p>For open-ended questions and writing, Nova can use a compatible browser’s built-in English language model. The first download may be several GB. Your messages and workspace context stay on this device.</p>
+ <small id="model-status">${esc(modelStatus||'Checking availability…')}</small></div>${btn('model','Manage local language model',s.model?'Disable':'Enable','secondary','',(!s.model||loading)?'disabled id="modelbtn"':'id="modelbtn"')}</div>`}
  <div class="setting"><div><b>Memory</b><p>Tell Nova “Remember that…” to save preferences. Tell Nova when you start work or which project you prefer. Nova uses this to suggest times and break priority ties.</p></div>${btn('memory','Add memory',icon('Plus',16)+'Memory','secondary')}</div>
  ${s.memory.map(m=>'<div class="memoryrow"><span>'+esc(m.text)+'</span>'+ib('forget','Forget memory','Trash2',m.id,16)+'</div>').join('')}</section>
  <section class="panel settings"><h2>${icon('Database',19)}Workspace data</h2><p>${desktop?'Restoring a backup replaces your current workspace.':'Clearing site data removes the browser copy. A connected file on your computer stays in its folder.'} Export a JSON backup to move your workspace, including chats and memories.</p>
@@ -438,33 +443,37 @@ function addNote(title,body,project=''){
  const n={id:uid(),title,body,project,pinned:false,at:Date.now()};s.notes.unshift(n);log('Saved “'+title+'”','note',project);return n
 }
 function addTask(t){s.tasks.unshift(t);log('Added “'+t.title+'”','task',t.project)}
-async function ask(q){
+async function ask(q,spoken=false){
  q=q.trim()
  if(pending){toast('Wait for Nova or stop the current reply');return}
  if(!q){navigate('chat');return}
  baseChat=''
- const a=answer(q,s)
+ const a=voice?await voice.prepare(q,s,spoken):answer(q,s)
  s.chat.push({role:'user',text:q})
  if(a.task)addTask(a.task)
  if(a.memory)s.memory.unshift({id:uid(),text:a.memory})
  if(a.note)addNote(a.note.split('\n')[0].slice(0,70),a.note)
  if(a.update)log(a.update)
- if(a.generative&&s.model){
+ if(a.generative&&(voice||s.model)){
   const controller=new AbortController();pending=controller;save();navigate('chat')
-  const timeout=setTimeout(()=>controller.abort(),90000)
-  try{a.text=await generate(q,s,controller.signal);a.generative=false}
+  const timeout=setTimeout(()=>controller.abort(),135000)
+  try{
+   if(voice)Object.assign(a,await voice.generate(q,s.chat.slice(-5,-1),controller.signal))
+   else{a.text=await generate(q,s,controller.signal);a.generative=false}
+  }
   catch{a.text=controller.signal.aborted?'Generation stopped.':'I couldn’t start the local language model. Check Settings. The built-in planner is ready.'}
   finally{clearTimeout(timeout)}
   if(pending!==controller)return
   pending=null
  }
- s.chat.push({role:'nova',text:a.text,taskId:a.task?.id,next:a.next,slots:a.slots,report:a.report,setup:!!a.generative})
+ s.chat.push({role:'nova',text:a.text,source:a.source,taskId:a.task?.id,next:a.next,slots:a.slots,report:a.report,setup:!!a.generative})
  s.chat=s.chat.slice(-160);save()
- if(view!=='chat'&&a.generative&&s.model){toast('Nova replied','nav','Open','chat');return}
- navigate('chat')
+ if(!voice&&view!=='chat'&&a.generative&&s.model){toast('Nova replied','nav','Open','chat');return}
+ navigate(a.view||'chat')
  if(a.edit)editor(a.edit)
  if(a.complete)confirmBox('Complete task?',a.text,'toggle',a.complete,'Complete')
  if(a.focus)focusEditor('',a.focus)
+ return a
 }
 function updateTask(id){
  const t=task(id);if(!t)return
@@ -477,7 +486,7 @@ function updateTask(id){
 function addStep(){const el=$('#stepinput');if(el.value.trim()){steps.push({title:el.value.trim(),done:false});el.value='';$('#steps').innerHTML=stepList()}el.focus()}
 function notify(text){
  toast(text)
- if(desktop){if(s.reminders)desktop.notify(text);return}
+ if(desktop){if(s.reminders){desktop.notify(text);voice?.remind(text)}return}
  if(s.reminders&&'Notification' in window&&Notification.permission==='granted'){try{new Notification('Nova',{body:text,icon:'assets/icon192.png'})}catch{navigator.serviceWorker?.getRegistration().then(r=>r?.showNotification('Nova',{body:text,icon:'assets/icon192.png'}))}}
 }
 function resetTimer(){s.timer.end=0;s.timer.remaining=s.timer.minutes*60;save();render()}

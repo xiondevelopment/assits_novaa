@@ -14,13 +14,14 @@ mkdirSync('build',{recursive:true})
 const file='build/'+archive
 if (!existsSync(file)) run('curl',['-fL','--retry','3','-o',file,'https://github.com/electron/electron/releases/download/v'+version+'/'+archive])
 if (createHash('sha256').update(readFileSync(file)).digest('hex')!==hash) throw Error('Electron checksum mismatch')
+run(process.execPath,['desktop/prepare.mjs','--installer'])
 const out='build/Nova'
 rmSync(out,{recursive:true,force:true})
 run('unzip',['-q',file,'-d',out])
 rmSync(out+'/resources/default_app.asar')
 const app=out+'/resources/app'
-for (const name of ['package.json','dist','desktop/main.mjs','desktop/preload.cjs','desktop/store.mjs']) {
-  cpSync(name,join(app,name),{recursive:true})
+for (const name of ['package.json','dist','desktop/main.mjs','desktop/preload.cjs','desktop/store.mjs','desktop/voice.mjs','desktop/engines.mjs','desktop/listener.cjs','desktop/speaker.cjs','desktop/wake.txt','desktop/runtime','desktop/NOTICES.md']) {
+  cpSync(name,join(app,name),{recursive:true,filter:path=>!path.endsWith('-linux')})
 }
 const ico=await pngToIco('dist/assets/icon512.png')
 writeFileSync('build/Nova.ico',ico)
@@ -30,8 +31,8 @@ const icons=Data.IconFile.from(ico).icons.map(i=>i.data)
 for (const group of Resource.IconGroupEntry.fromEntries(res.entries))
   Resource.IconGroupEntry.replaceIconsForResource(res.entries,group.id,group.lang,icons)
 for (const vi of Resource.VersionInfo.fromEntries(res.entries)) {
-  vi.setFileVersion(1,0,0,0,1033)
-  vi.setProductVersion(1,0,0,0,1033)
+  vi.setFileVersion(2,0,0,0,1033)
+  vi.setProductVersion(2,0,0,0,1033)
   vi.setStringValues({lang:1033,codepage:1200},{FileDescription:'Nova Desktop',ProductName:'Nova',InternalName:'Nova',
     OriginalFilename:'Nova.exe',CompanyName:'xiondevelopment',LegalCopyright:'Nova • See bundled licenses'})
   vi.outputToResourceEntries(res.entries)

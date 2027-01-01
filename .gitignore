@@ -10,3 +10,4 @@ Novadabase.db
 *.db
 *.db-*
 /build/
+/desktop/runtime/

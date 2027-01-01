@@ -11,7 +11,7 @@ process.env.LOCALAPPDATA=base
 app.setPath('userData',base)
 const fail=err=>{console.error(err);app.exit(1)}
 dialog.showErrorBox=(title,detail)=>fail(Error(title+' '+detail))
-const watchdog=setTimeout(()=>fail(Error('Startup timed out')),30000)
+const watchdog=setTimeout(()=>fail(Error('Startup timed out')),180000)
 app.on('web-contents-created',(_e,w)=>{
   w.once('did-finish-load',async()=>{
     try {
@@ -28,6 +28,23 @@ app.on('web-contents-created',(_e,w)=>{
       assert.equal(await js("document.querySelector('.db-badge').textContent"),'Connected')
       assert.equal(await js('localStorage.length'),0)
       assert.equal(await js("window.novaDesktop.load().then(x=>x.state.tasks.filter(t=>t.title==='Desktop persistence check').length)"),1)
+      assert.equal(await js("!!document.querySelector('#voice-settings')"),true)
+      if(!reopen&&process.env.NOVA_CHECK_SPEECH==='1'){
+        for(const [lang,text] of [['en','Hey Nova, open calculator.'],['hi','हे नोवा, कल शाम पाँच बजे राहुल को फोन करने की याद दिलाना।']]){
+          const result=await js(`(async()=>{
+            const api=window.novaDesktop
+            await api.voice('configure',{language:'${lang}'})
+            const {samples,sampleRate}=await api.voice('speak',{lang:'${lang}',text:'${text}'})
+            const pcm=new Int16Array(12000+Math.ceil(samples.length*16000/sampleRate))
+            for(let i=0;i<pcm.length-12000;i++)pcm[4000+i]=Math.round(samples[Math.floor(i*sampleRate/16000)]*30000)
+            return (await api.voice('hear',{idle:false,pcm})).text
+          })()`)
+          console.log('Speech round trip',lang,result)
+          assert.ok(result.length>3)
+          if(lang==='hi')assert.match(result,/[\u0900-\u097f]/)
+        }
+        await js("window.novaDesktop.voice('configure',{language:'auto'})")
+      }
       if (process.platform==='win32') {
         const window=BrowserWindow.fromWebContents(w)
         window.close()

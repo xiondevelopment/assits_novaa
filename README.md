@@ -72,3 +72,14 @@ Run Nova-Setup.exe for a per-user install with Desktop and Start menu shortcuts.
 On Linux with Node 24, curl, unzip, zip and NSIS 3 on PATH, run `npm ci`, `npm test`, then `npm run windows`. The script verifies the pinned Electron runtime and creates the unsigned installer and portable ZIP in build/. The build includes only the desktop runtime scripts, web assets and package metadata. No personal database is bundled.
 
 The Windows smoke test uses an isolated test profile to create a task, verify tray behavior and reopen the same workspace. The desktop connection uses node:sqlite, transactions, schema checks and the web edition's table layout. The web and offline builds continue to use sql.js.
+
+## Nova Voice 2.0
+
+Quit the existing Nova tray app before running Nova-Voice-Setup.exe. The new installer uses the same per-user data folder. Consult desktop/NOTICES.md for personal-use voice credits. The Windows build needs a modern x64 CPU and the Microsoft Visual C++ runtime. The installer includes Microsoft's runtime setup.
+
+- Click the microphone or press Ctrl + Shift + Space. To listen in the tray, enable **Settings → Voice & AI → Hey Nova**. Wait for the spoken cue before your request. A short follow-up window stays open after the response. Use Stop or the tray's microphone action for privacy. Anyone in range can give commands. Wake detection is not identity verification.
+- Choose English, Hindi, Hinglish or Auto. Try “आज का प्लान बताओ”, “Kal shaam paanch baje client ko call karna yaad dilana”, “Notepad kholo”, “volume up”, “find file invoice” or “create folder Receipts”. Say “yes”, “हाँ” or “cancel” to review a reminder or new folder. Mixing languages, background noise and proper names can produce transcription errors.
+- Files are located by name in the top level of Documents, Downloads, Desktop and Pictures. Nova highlights a match. New folders are restricted to Documents. PC commands use a fixed list. AI responses cannot execute commands. The mute command toggles mute.
+- Speech, planning, memory and commands run offline. Download Qwen3 1.7B once from Voice & AI for additional offline answers. Model download needs internet and about 1.1 GB of storage. No separate AI server required. The CPU model is small and may make mistakes.
+- Optional OpenAI chat sends free-form questions as text, with up to four preceding messages only if enabled. The key uses Electron safeStorage outside the database. API usage is billed separately. When the online request fails, Nova tries the local model. Chats and memories remain in the local SQLite file in plain text.
+- Developers need Node 24, curl, tar, zip, unzip and NSIS. Run npm ci, npm test and npm run windows. The build downloads and verifies pinned Windows engines, speech packs and the Microsoft installer. If Microsoft changes its runtime package, verify the new release before updating the checksum. Do not commit runtime downloads, private workspaces or keys.
