@@ -37,7 +37,9 @@ export function speak(lang,text,pcm){
     const proc=fork(join(import.meta.dirname,lang==='wake'?'listener.cjs':'speaker.cjs'),[lang],{env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},serialization:'advanced',windowsHide:true,silent:true})
     worker={proc,jobs:new Map()}
     speakers.set(lang,worker)
-    proc.stdout.resume();proc.stderr.resume()
+    proc.stdout.resume()
+    if(process.env.NOVA_CHECK_SPEECH==='1')proc.stderr.pipe(process.stderr)
+    else proc.stderr.resume()
     proc.on('message',m=>worker.jobs.get(m.id)?.(m))
     const stop=()=>{
       if(speakers.get(lang)===worker)speakers.delete(lang)
@@ -67,7 +69,8 @@ function run(exe,args,input,signal,timeout){
     const out=[]
     child.on('error',reject)
     child.stdout.on('data',chunk=>out.push(chunk))
-    child.stderr.resume()
+    if(process.env.NOVA_CHECK_SPEECH==='1')child.stderr.pipe(process.stderr)
+    else child.stderr.resume()
     child.stdin.on('error',()=>{})
     child.stdin.end(input)
     child.on('close',code=>code===0?resolve(Buffer.concat(out).toString('utf8').trim()):reject(Error('Engine failed to run')))
@@ -85,7 +88,7 @@ function wave(pcm){
 }
 export async function transcribe(pcm,language,signal,exe=join(root,'asr',process.platform==='win32'?'whisper-cli.exe':'whisper-cli-linux')){
   const wav=wave(pcm)
-  const decode=lang=>run(exe,['-m',join(root,'asr','whisper.bin'),'-t','4','-nt','-np','-bs','1','-bo','1','-nf','--prompt',lang==='hi'?'हे नोवा, नमस्ते। समय, सुबह, शाम, बजे, याद दिलाना।':'Hey Nova. Hindi, English, Hinglish.','-l',lang,'-ac',String(Math.max(500,Math.ceil(pcm.length/320)+200)),'-of','nova','-f','-'],wav,signal,60000)
+  const decode=lang=>run(exe,['-m',join(root,'asr','whisper.bin'),'-t','4','-nt','-np','-bs','1','-bo','1','-nf','--prompt',lang==='hi'?'Hey Nova, Hindi. Namaste.':'Hey Nova. Hindi, English, Hinglish.','-l',lang,'-ac',String(Math.max(500,Math.ceil(pcm.length/320)+200)),'-of','nova','-f','-'],wav,signal,60000)
   let result=await decode(['hi','en'].includes(language)?language:'auto')
   if(/[\u0600-\u06ff]/.test(result))result=await decode('hi')
   return result.replace(/\[[^\]]*\]|\([^)]*\)/g,'').replace(/\s+/g,' ').trim().slice(0,1800)

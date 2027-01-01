@@ -14,7 +14,7 @@ const slots=[
 export function pcIntent(raw){
  const q=stripWake(raw).toLowerCase().replace(/^please /,'').replace(/\s+/g,' ')
  for(const [id,pattern] of slots){
-  if(new RegExp('^(?:(?:open|show|start|launch|kholo|चलाओ|खोलो) (?:the )?(?:'+pattern+')|(?:'+pattern+')(?: folder| फोल्डर| फ़ोल्डर)?(?: ko| को)? (?:open karo|open kar do|kholo|khol do|chalao|खोलो|खोल दो|चलाओ|ओपन करो|ओपन कर दो))$','iu').test(q))
+  if(new RegExp('^(?:(?:open|show|start|launch|kholo|चलाओ|खोलो) (?:the )?(?:'+pattern+')(?: folder)?|(?:'+pattern+')(?: folder| फोल्डर| फ़ोल्डर)?(?: ko| को)? (?:open karo|open kar do|kholo|khol do|chalao|खोलो|खोल दो|चलाओ|ओपन करो|ओपन कर दो))$','iu').test(q))
    return {type:['home','calendar','tasks','notes','settings','chat','updates'].includes(id)?'view':'pc',id}
  }
  if(/^(?:volume up|(?:turn |increase |raise )(?:the )?volume(?: up)?|(?:volume|आवाज|आवाज़|वॉल्यूम|वॉल्युम|awaaz) (?:badhao|बढ़ाओ|बढाओ|तेज करो|तेज़ करो|up))$/.test(q))return {type:'pc',id:'louder'}
@@ -28,7 +28,7 @@ export function pcIntent(raw){
 const nums='एक दो तीन चार पांच छह सात आठ नौ दस ग्यारह बारह'.split(' ')
 const roman='ek do teen char paanch chhe saat aath nau das gyarah barah'.split(' ')
 const english='one two three four five six seven eight nine ten eleven twelve'.split(' ')
-const hour=n=>Number(n)||Math.max(...[nums,roman,english].map(list=>list.indexOf(n.toLowerCase().replace('पाँच','पांच').replace('पाँज','पांच').replace('पाछ','पांच').replace('पाँच','पांच').replace('छः','छह').replace('छे','छह').replace('panch','paanch').replace('chaar','char'))+1))
+const hour=n=>Number(n)||Math.max(...[nums,roman,english].map(list=>list.indexOf(n.toLowerCase().replace('पाँच','पांच').replace('पाँज','पांच').replace(/^(?:पाछ|पाज|पाच)$/,'पांच').replace('छः','छह').replace('छे','छह').replace('panch','paanch').replace('chaar','char'))+1))
 function timing(text){
  let q=text.replace(/[०-९]/g,d=>String(d.charCodeAt(0)-2406)).replace(/आज/g,'today').replace(/परसों/g,'day after tomorrow').replace(/कल/g,'tomorrow')
  q=q.replace(/(सुबह|शाम|साम|रात|दोपहर|subah|shaam|sham|raat|dopahar|evening|morning)?\s*(?:को |के |ko )?(साढ़े |saadhe )?([\p{L}\p{M}\d]+)(?::(\d\d))?\s*(?:बजे|भजे|बजकर|baje|bajey)/giu,(orig,period,half,n,m)=>{

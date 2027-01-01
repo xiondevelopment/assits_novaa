@@ -1,7 +1,7 @@
 // Run in Electron against a dedicated test directory, never the user's profile.
 import {app,dialog,BrowserWindow} from 'electron'
 import {join} from 'node:path'
-import {mkdirSync,writeFileSync} from 'node:fs'
+import {mkdirSync,writeFileSync,appendFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {setTimeout as wait} from 'node:timers/promises'
 const base=process.env.NOVA_TEST_DIR
@@ -9,7 +9,9 @@ if (!base || !base.includes('nova-smoke-')) throw Error('Set NOVA_TEST_DIR to a 
 mkdirSync(base,{recursive:true})
 process.env.LOCALAPPDATA=base
 app.setPath('userData',base)
-const fail=err=>{console.error(err);app.exit(1)}
+const record=value=>appendFileSync(join(base,'test.log'),value+'\n')
+record('Started')
+const fail=err=>{record(err.stack||String(err));console.error(err);app.exit(1)}
 dialog.showErrorBox=(title,detail)=>fail(Error(title+' '+detail))
 const watchdog=setTimeout(()=>fail(Error('Startup timed out')),180000)
 app.on('web-contents-created',(_e,w)=>{
@@ -31,6 +33,7 @@ app.on('web-contents-created',(_e,w)=>{
       assert.equal(await js("!!document.querySelector('#voice-settings')"),true)
       if(!reopen&&process.env.NOVA_CHECK_SPEECH==='1'){
         for(const [lang,text] of [['en','Hey Nova, open calculator.'],['hi','हे नोवा, कल शाम पाँच बजे राहुल को फोन करने की याद दिलाना।']]){
+          record('Testing '+lang)
           const result=await js(`(async()=>{
             const api=window.novaDesktop
             await api.voice('configure',{language:'${lang}'})
@@ -39,7 +42,7 @@ app.on('web-contents-created',(_e,w)=>{
             for(let i=0;i<pcm.length-12000;i++)pcm[4000+i]=Math.round(samples[Math.floor(i*sampleRate/16000)]*30000)
             return (await api.voice('hear',{idle:false,pcm})).text
           })()`)
-          console.log('Speech round trip',lang,result)
+          record('Result '+result)
           assert.ok(result.length>3)
           if(lang==='hi')assert.match(result,/[\u0900-\u097f]/)
         }
