@@ -90,10 +90,10 @@ export async function initVoice({ask,toast,getState}){
   try{
    const hit=await call('hear',{pcm,idle})
    if(epoch!==token||!hit)return
-   const q=stripWake(hit.text)
+   const q=stripWake(hit.text.replace(/^(?:pane over|pay nova|hey nover|hey no va|hey noah)[, ]+/i,''))
    if(hit.wake&&(!q||/^(?:hey|hello|hi|nova|नोवा|हे)$/i.test(q))){
     follow=true;idle=false
-    await speakText(['hi','mix'].includes(cfg.language)?'जी, बोलिए।':'Yes?')
+    if(cfg.read)await speakText(['hi','mix'].includes(cfg.language)?'जी, बोलिए।':'Yes?')
     return
    }
    if(!q){toast('I didn’t catch that. Try speaking again.');return}

@@ -63,9 +63,9 @@ export function closeSpeech(){
   for (const {proc} of speakers.values()) proc.kill()
   speakers.clear()
 }
-function run(exe,args,input,signal,timeout){
+function run(exe,args,input,signal,timeout,cwd){
   return new Promise((resolve,reject)=>{
-    const child=spawn(exe,args,{windowsHide:true,shell:false,signal,timeout,stdio:['pipe','pipe','pipe']})
+    const child=spawn(exe,args,{cwd,windowsHide:true,shell:false,signal,timeout,stdio:['pipe','pipe','pipe']})
     const out=[]
     child.on('error',reject)
     child.stdout.on('data',chunk=>out.push(chunk))
@@ -88,9 +88,15 @@ function wave(pcm){
 }
 export async function transcribe(pcm,language,signal,exe=join(root,'asr',process.platform==='win32'?'whisper-cli.exe':'whisper-cli-linux')){
   const wav=wave(pcm)
-  const decode=lang=>run(exe,['-m',join(root,'asr','whisper.bin'),'-t','4','-nt','-np','-bs','1','-bo','1','-nf','--prompt',lang==='hi'?'Hey Nova, Hindi. Namaste.':'Hey Nova. Hindi, English, Hinglish.','-l',lang,'-ac',String(Math.max(500,Math.ceil(pcm.length/320)+200)),'-of','nova','-f','-'],wav,signal,60000)
+  // Pass Hindi through a UTF-8 response file, independent of the Windows console code page.
+  const decode=lang=>{
+    const n=Math.min(1500,Math.max(500,Math.ceil(pcm.length/320)+200))
+    const args=lang==='hi'?[n>650?'@../../hi-long.args':'@../../hi.args']:
+      ['-m','whisper.bin','-t','4','-nt','-np','-bs','1','-bo','1','-nf',...(lang==='en'?['--prompt','Hey Nova.']:[]),'-l',lang,'-ac',String(n),'-of','nova','-f','-']
+    return run(exe,args,wav,signal,60000,join(root,'asr'))
+  }
   let result=await decode(['hi','en'].includes(language)?language:'auto')
-  if(/[\u0600-\u06ff]/.test(result))result=await decode('hi')
+  if(language==='auto'&&/[\u0600-\u06ff\u0900-\u097f]/.test(result))result=await decode('hi')
   return result.replace(/\[[^\]]*\]|\([^)]*\)/g,'').replace(/\s+/g,' ').trim().slice(0,1800)
 }
 export const instructions=lang=>'You are Nova, a helpful female personal assistant. '+({hi:'Reply in Hindi using Devanagari.',mix:'Reply in conversational Hinglish with Hindi words in Devanagari and English words in Latin script.',en:'Reply in English.'}[lang]||'Reply in the language of the question. Use Devanagari for Hindi and mixed English and Hindi for Hinglish.')+' Use plain, natural speech, under 65 words. You cannot perform actions, access the web or control the PC. Never claim to have done so.'

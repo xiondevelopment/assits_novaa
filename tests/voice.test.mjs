@@ -7,6 +7,8 @@ import {onlineChat,transcribe} from '../desktop/engines.mjs'
 test('English, Hindi and Hinglish commands resolve to the same reminder time',()=>{
   for(const phrase of [
     'Hey Nova, remind me to call Rahul tomorrow at five PM.',
+    "Hey Nova, tomorrow evening at 5 o'clock, call Rahul.",
+    'हे नोवा, कल शाम पाज बजे, राहुल कोप फों करने की याद दिलाना।',
     'हे नोवा, कल शाम पाँच बजे राहुल को फोन करने की याद दिलाना।',
     'Kal shaam paanch baje Rahul ko call karna yaad dilana']){
     const {query}=interpret(phrase)

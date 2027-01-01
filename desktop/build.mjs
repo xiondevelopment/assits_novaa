@@ -20,7 +20,7 @@ rmSync(out,{recursive:true,force:true})
 run('unzip',['-q',file,'-d',out])
 rmSync(out+'/resources/default_app.asar')
 const app=out+'/resources/app'
-for (const name of ['package.json','dist','desktop/main.mjs','desktop/preload.cjs','desktop/store.mjs','desktop/voice.mjs','desktop/engines.mjs','desktop/listener.cjs','desktop/speaker.cjs','desktop/wake.txt','desktop/runtime','desktop/NOTICES.md']) {
+for (const name of ['package.json','dist','desktop/main.mjs','desktop/preload.cjs','desktop/store.mjs','desktop/voice.mjs','desktop/engines.mjs','desktop/listener.cjs','desktop/speaker.cjs','desktop/wake.txt','desktop/runtime','desktop/NOTICES.md','desktop/hi.args','desktop/hi-long.args']) {
   cpSync(name,join(app,name),{recursive:true,filter:path=>!path.endsWith('-linux')})
 }
 const ico=await pngToIco('dist/assets/icon512.png')

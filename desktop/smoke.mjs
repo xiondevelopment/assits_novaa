@@ -40,6 +40,12 @@ app.on('web-contents-created',(_e,w)=>{
             const {samples,sampleRate}=await api.voice('speak',{lang:'${lang}',text:'${text}'})
             const pcm=new Int16Array(12000+Math.ceil(samples.length*16000/sampleRate))
             for(let i=0;i<pcm.length-12000;i++)pcm[4000+i]=Math.round(samples[Math.floor(i*sampleRate/16000)]*30000)
+            if('${lang}'==='en'){
+              await api.voice('configure',{wake:true})
+              const detected=await api.voice('hear',{idle:true,pcm})
+              await api.voice('configure',{wake:false})
+              if(!detected)throw Error('Wake detection failed')
+            }
             return (await api.voice('hear',{idle:false,pcm})).text
           })()`)
           record('Result '+result)
