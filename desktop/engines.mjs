@@ -89,13 +89,14 @@ function wave(pcm){
 export async function transcribe(pcm,language,signal,exe=join(root,'asr',process.platform==='win32'?'whisper-cli.exe':'whisper-cli-linux')){
   const wav=wave(pcm)
   // Pass Hindi through a UTF-8 response file, independent of the Windows console code page.
-  const decode=lang=>{
+  const decode=(lang,retry=false)=>{
     const n=Math.min(1500,Math.max(500,Math.ceil(pcm.length/320)+200))
     const args=lang==='hi'?[n>650?'@../../hi-long.args':'@../../hi.args']:
-      ['-m','whisper.bin','-t','4','-nt','-np','-bs','1','-bo','1','-nf',...(lang==='en'?['--prompt','Hey Nova.']:[]),'-l',lang,'-ac',String(n),'-of','nova','-f','-']
+      ['-m','whisper.bin','-t','4','-nt','-np','-bs',retry?'3':'1','-bo',retry?'3':'1','-nf',...(lang==='en'&&!retry?['--prompt','Hey Nova. Hindi, English, Hinglish.']:[]),'-l',lang,'-ac',String(n),'-of','nova','-f','-']
     return run(exe,args,wav,signal,60000,join(root,'asr'))
   }
   let result=await decode(['hi','en'].includes(language)?language:'auto')
+  if(pcm.length>34000&&/^(?:hey|hi|hello)[, ]+nova[.?! ]*$/i.test(result))result=await decode('en',true)||result
   if(language==='auto'&&/[\u0600-\u06ff\u0900-\u097f]/.test(result))result=await decode('hi')
   return result.replace(/\[[^\]]*\]|\([^)]*\)/g,'').replace(/\s+/g,' ').trim().slice(0,1800)
 }

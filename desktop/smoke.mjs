@@ -1,4 +1,7 @@
 // Run in Electron against a dedicated test directory, never the user's profile.
+import {interpret} from '../dist/commands.mjs'
+import {answer} from '../dist/brain.mjs'
+import {sample,shift,today} from '../dist/model.mjs'
 import {app,dialog,BrowserWindow} from 'electron'
 import {join} from 'node:path'
 import {mkdirSync,writeFileSync,appendFileSync} from 'node:fs'
@@ -49,8 +52,14 @@ app.on('web-contents-created',(_e,w)=>{
             return (await api.voice('hear',{idle:false,pcm})).text
           })()`)
           record('Result '+result)
-          assert.ok(result.length>3)
-          if(lang==='hi')assert.match(result,/[\u0900-\u097f]/)
+          const intent=interpret(result)
+          if(lang==='en')assert.equal(intent.id,'calculator')
+          else {
+            assert.match(result,/[\u0900-\u097f]/)
+            const task=answer(intent.query,sample()).task
+            assert.equal(task?.time,'17:00')
+            assert.equal(task?.date,shift(today(),1))
+          }
         }
         await js("window.novaDesktop.voice('configure',{language:'auto'})")
       }

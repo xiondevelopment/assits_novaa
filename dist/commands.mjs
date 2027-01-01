@@ -28,7 +28,7 @@ export function pcIntent(raw){
 const nums='एक दो तीन चार पांच छह सात आठ नौ दस ग्यारह बारह'.split(' ')
 const roman='ek do teen char paanch chhe saat aath nau das gyarah barah'.split(' ')
 const english='one two three four five six seven eight nine ten eleven twelve'.split(' ')
-const hour=n=>Number(n)||Math.max(...[nums,roman,english].map(list=>list.indexOf(n.toLowerCase().replace(/^(?:पाँच|पाँज|पाछ|पाज|पाच)$/,'पांच').replace('छः','छह').replace('छे','छह').replace('panch','paanch').replace('chaar','char'))+1))
+const hour=n=>Number(n)||Math.max(...[nums,roman,english].map(list=>list.indexOf(n.toLowerCase().replace(/^(?:पाँच|पाँज|पाछ|पाज|पाच|पच|पांज)$/,'पांच').replace('छः','छह').replace('छे','छह').replace('panch','paanch').replace('chaar','char'))+1))
 function timing(text){
  let q=text.replace(/[०-९]/g,d=>String(d.charCodeAt(0)-2406)).replace(/आज/g,'today').replace(/परसों/g,'day after tomorrow').replace(/कल/g,'tomorrow')
  q=q.replace(/(सुबह|शाम|साम|रात|दोपहर|subah|shaam|sham|raat|dopahar|evening|morning)?\s*(?:को |के |ko )?(साढ़े |saadhe )?([\p{L}\p{M}\d]+)(?::(\d\d))?\s*(?:बजे|भजे|बजकर|baje|bajey)/giu,(orig,period,half,n,m)=>{
@@ -60,7 +60,7 @@ export function interpret(raw){
  if(memory)return {query:'remember that '+memory[1]}
  if(/(?:क्या याद है|kya yaad hai|मेरे बारे में क्या)/i.test(q))return {query:'what do you remember'}
  if(/(?:याद दिला|याद कराना|yaad dila|reminder (?:lagao|set karo)|रिमाइंडर|रिमाइंड|टास्क बनाओ|task banao)/i.test(q)){
-  const action=q.replace(/ (?:कोग|कोप) (?:फों|फोन) /g,' को फोन ').replace(/(?:मुझे|मुझको|mujhe|मेरे लिए|please|की याद दिलाना|याद दिला(?:ना|ओ| दो| देना)?|याद कराना|(?:ki )?yaad dila(?:na|o| do| dena)?|(?:रिमाइंडर|रिमाइंड|reminder)(?: सेट करो| लगाओ| lagao| set karo| करो)?|टास्क बनाओ|task banao)/gi,' ')
+  const action=q.replace(/ (?:कोग|कोप|कोख) (?:फों|फोन) /g,' को फोन ').replace(/(?:मुझे|मुझको|mujhe|मेरे लिए|please|की याद दिलाना|याद दिला(?:ना|ओ| दो| देना)?|याद कराना|(?:ki )?yaad dila(?:na|o| do| dena)?|(?:रिमाइंडर|रिमाइंड|reminder)(?: सेट करो| लगाओ| lagao| set karo| करो)?|टास्क बनाओ|task banao)/gi,' ')
   return {query:'remind me to '+timing(action).replace(/^(?:कि |ki )/i,'').replace(/ (?:की|का|के|ka|ki)$/i,'')}
  }
  if(/(?:आज|कल|aaj|kal|mera|मेरा|मेरे|क्या|kya|अगला|मुझे|कौन|दिन|बताओ|दिखाओ|batao|dikhao)/i.test(q)){
